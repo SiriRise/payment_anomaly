@@ -14,7 +14,7 @@ from fastapi.templating import Jinja2Templates
 
 from ocr_extract import enrich_structures_with_ocr, get_easyocr_reader
 from validate_2 import validate_qr_vs_tables, save_report_to_docx, check_table_formulas
-
+from search_structure import process_pdf
 
 SERVICE_ROOT = Path(__file__).resolve().parents[1]  # pdf_markup_service/
 PROJECT_ROOT = SERVICE_ROOT.parents[0]  # testikOSR/
@@ -28,20 +28,6 @@ REPORTS_DIR = SERVICE_ROOT / "reports"
 REPORTS_DIR.mkdir(parents=True, exist_ok=True)
 OUTPUT_IMAGES_DIR = SERVICE_ROOT / "output_images"
 OUTPUT_IMAGES_DIR.mkdir(parents=True, exist_ok=True)
-
-
-# def _debug_log(run_id: str, hypothesis_id: str, location: str, message: str, data: dict[str, Any]) -> None:
-#     payload = {
-#         "sessionId": "a34a8d",
-#         "runId": run_id,
-#         "hypothesisId": hypothesis_id,
-#         "location": location,
-#         "message": message,
-#         "data": data,
-#         "timestamp": int(time.time() * 1000),
-#     }
-#     with open("debug-a34a8d.log", "a", encoding="utf-8") as f:
-#         f.write(json.dumps(payload, ensure_ascii=False) + "\n")
 
 def _ensure_project_root() -> None:
     import sys
@@ -65,7 +51,6 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="PDF Markup Service", lifespan=lifespan)
-
 app.mount("/output-images", StaticFiles(directory=str(OUTPUT_IMAGES_DIR)), name="output-images")
 
 
@@ -77,8 +62,6 @@ def _is_pdf(filename: str, content_type: str | None) -> bool:
 
 def _run_search(pdf_path: str) -> Any:
     _ensure_project_root()
-    from search_structure import process_pdf  # type: ignore
-
     return process_pdf(pdf_path)
 
 
@@ -113,15 +96,6 @@ def _build_validation_view(
     table_by_key = {(int(t.get("doc_idx") or 0), int(t.get("table_idx") or 0), int(t.get("page") or 0)): t for t in tables}
     qr_by_key = {(int(q.get("doc_idx") or 0), int(q.get("qr_idx") or 0)): q for q in qr_codes}
     qr_by_page_idx = {(int(q.get("page") or 0), int(q.get("qr_idx") or 0)): q for q in qr_codes}
-    # region agent log
-    # _debug_log(
-    #     run_id,
-    #     "H1",
-    #     "main.py:_build_validation_view:start",
-    #     "validation view input counts",
-    #     {"headers": len(headers), "tables": len(tables), "qr_codes": len(qr_codes), "discrepancies": len(discrepancies)},
-    # )
-    # # endregion
 
     def ensure_page(page_num: int) -> dict[str, Any]:
         if page_num not in pages:
@@ -133,7 +107,6 @@ def _build_validation_view(
             }
         return pages[page_num]
 
-    # Показываем все страницы документа, даже если на странице нет ошибок.
     for p in headers:
         pn = int(p.get("page") or 0)
         if pn > 0:
@@ -146,21 +119,13 @@ def _build_validation_view(
         pn = int(p.get("page") or 0)
         if pn > 0:
             ensure_page(pn)
-    # region agent log
+
     tables_by_page: dict[int, list[int]] = {}
     for t in tables:
         pn = int(t.get("page") or 0)
         ti = int(t.get("table_idx") or 0)
         if pn > 0 and ti > 0:
             tables_by_page.setdefault(pn, []).append(ti)
-    # _debug_log(
-    #     run_id,
-    #     "H6",
-    #     "main.py:_build_validation_view:tables_by_page",
-    #     "table indexes available per page",
-    #     {str(k): sorted(v) for k, v in tables_by_page.items()},
-    # )
-    # endregion
 
     for d in discrepancies:
         page = int(d.get("page") or 0)
@@ -171,23 +136,6 @@ def _build_validation_view(
         qr_idx = int(d.get("qr_idx") or 0)
         table_idx = int(d.get("matched_table_idx") or 0)
         qr = qr_by_key.get((doc_idx, qr_idx)) or qr_by_page_idx.get((page, qr_idx))
-        # region agent log
-        # _debug_log(
-        #     run_id,
-        #     "H2",
-        #     "main.py:_build_validation_view:discrepancy_lookup",
-        #     "discrepancy key lookup",
-        #     {
-        #         "doc_idx": doc_idx,
-        #         "page": page,
-        #         "qr_idx": qr_idx,
-        #         "table_idx": table_idx,
-        #         "matched_table_idx_raw": d.get("matched_table_idx"),
-        #         "qr_found": qr is not None,
-        #         "table_found": (doc_idx, table_idx, page) in table_by_key,
-        #     },
-        # )
-        # endregion
         if qr:
             qc = qr.get("coords") or {}
             p["highlights"].append(
@@ -201,7 +149,6 @@ def _build_validation_view(
                 }
             )
         table = table_by_key.get((doc_idx, table_idx, page))
-        #if table:
         c = table.get("table_coords", {})
         p["highlights"].append(
             {
@@ -213,16 +160,6 @@ def _build_validation_view(
                 "h": c.get("h", 0),
             }
         )
-        #else:
-            # region agent log
-            # _debug_log(
-            #     run_id,
-            #     "H3",
-            #     "main.py:_build_validation_view:missing_table",
-            #     "table from discrepancy not found in ner_data.tables",
-            #     {"doc_idx": doc_idx, "page": page, "table_idx": table_idx},
-            # )
-            # endregion
         details = [f"{f}: табл={tv} / qr={qv}" for f, tv, qv in d.get("diffs", [])]
         if d.get("missing_from_table"):
             details.append(f"Нет в таблице (есть в QR): {', '.join(d.get('missing_from_table', []))}")
@@ -244,26 +181,7 @@ def _build_validation_view(
         if page <= 0:
             continue
         p = ensure_page(page)
-        # region agent log
-        # _debug_log(
-        #     run_id,
-        #     "H7",
-        #     "main.py:_build_validation_view:formula_error_item",
-        #     "formula error source row",
-        #     {"page": page, "table_idx": err.get("table_idx"), "row": err.get("row")},
-        # )
-        # endregion
         table = next((t for t in tables if t.get("page") == page and t.get("table_idx") == err.get("table_idx")), None)
-        # if table is None:
-        #     # region agent log
-        #     _debug_log(
-        #         run_id,
-        #         "H4",
-        #         "main.py:_build_validation_view:formula_table_lookup",
-        #         "formula error table lookup failed by page+table_idx",
-        #         {"page": page, "table_idx": err.get("table_idx"), "row": err.get("row")},
-        #     )
-            # endregion
         if table:
             row_cells = [c for c in table.get("cells_data", []) if c.get("row_num") == err.get("row")]
             if row_cells:
@@ -280,43 +198,22 @@ def _build_validation_view(
         p["messages"].append({"kind": "formula_error", "title": f"Таблица {err.get('table_idx')} строка {err.get('row')}", "text": msg})
 
     result_pages = [pages[k] for k in sorted(pages.keys())]
-    # region agent log
-    # _debug_log(
-    #     run_id,
-    #     "H5",
-    #     "main.py:_build_validation_view:end",
-    #     "validation view output pages",
-    #     {
-    #         "pages_total": len(result_pages),
-    #         "pages_with_messages": sum(1 for p in result_pages if p.get("messages")),
-    #         "pages_with_highlights": sum(1 for p in result_pages if p.get("highlights")),
-    #     },
-    # )
-    # endregion
     return {"pages": result_pages}
 
 
 def _run_pipeline(pdf_path: str, *, use_gpu: bool, report_filename: str) -> dict[str, Any]:
     _clear_output_images()
     structures = _run_search(pdf_path)
-    # nfhod_tablic_3 пишет картинки относительно cwd в output_images/
     enriched = _run_extract(str(OUTPUT_IMAGES_DIR), structures, use_gpu=use_gpu)
     empty_ner: dict[str, Any] = {"headers": [], "tables": [], "qr_codes": []}
-
-
     if not isinstance(enriched, list):
         return {"ner": empty_ner}
-
     ner_data = _run_ner(enriched)
 
-    # Передаём в том же формате, который ожидает валидатор
-
     discrepancies, stats = validate_qr_vs_tables({"ner": ner_data})
-    # save_report_to_docx(discrepancies, stats)
     tables = ner_data.get("tables", [])  # таблицы уже обогащены cells_data
     formula_result = check_table_formulas(tables)
 
-    # 3. Сохраняем единый отчёт
     report_path = save_report_to_docx(
         discrepancies, stats, formula_result, filename=str(REPORTS_DIR / report_filename)
     )
@@ -364,8 +261,6 @@ async def parse_pdf(
         await file.close()
 
     try:
-        # process_pdf тяжелый и CPU-bound → в отдельный поток
-        # В некоторых версиях anyio run_sync не принимает kwargs → используем partial
         report_filename = f"verification_{job_id}.docx"
         payload = await anyio.to_thread.run_sync(
             partial(_run_pipeline, str(saved_path), use_gpu=use_gpu, report_filename=report_filename)
