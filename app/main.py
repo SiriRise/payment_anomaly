@@ -7,6 +7,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 import anyio
+from fastapi.responses import StreamingResponse
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -60,9 +61,9 @@ def _is_pdf(filename: str, content_type: str | None) -> bool:
     return filename.lower().endswith(".pdf")
 
 
-def _run_search(pdf_path: str, output_dir: Path) -> Any:
+def _run_search(pdf_path: str, output_dir: Path, job_id: str) -> Any:
     _ensure_project_root()
-    return process_pdf(pdf_path, output_dir)
+    return process_pdf(pdf_path, output_dir, job_id)
 
 def _get_job_images_dir(job_id: str) -> Path:
     """Создаёт и возвращает папку только для текущего запроса."""
@@ -231,41 +232,150 @@ def _build_validation_view(
     result_pages = [pages[k] for k in sorted(pages.keys())]
     return {"pages": result_pages}
 
-def _run_pipeline(pdf_path: str,job_id: str, *, use_gpu: bool, report_filename: str) -> dict[str, Any]:
+# def _run_pipeline(pdf_path: str,job_id: str, *, use_gpu: bool, report_filename: str) -> dict[str, Any]:
+#
+#     job_img_dir = _get_job_images_dir(job_id)
+#
+#
+#     structures = _run_search(pdf_path, job_img_dir)
+#
+#     enriched = _run_extract(job_img_dir, structures, use_gpu=use_gpu)
+#
+#     empty_ner: dict[str, Any] = {"headers": [], "tables": [], "qr_codes": []}
+#     if not isinstance(enriched, list):
+#         return {"ner": empty_ner}
+#     ner_data = _run_ner(enriched)
+#
+#     discrepancies, stats = validate_qr_vs_tables({"ner": ner_data})
+#     tables = ner_data.get("tables", [])  # таблицы уже обогащены cells_data
+#     formula_result = check_table_formulas(tables)
+#
+#     report_path = save_report_to_docx(
+#         discrepancies, stats, formula_result, filename=str(REPORTS_DIR / report_filename)
+#     )
+#     print(f"Отчёт сохранён: {report_path}")
+#
+#     return {
+#         "ner": ner_data,
+#         "validation": {
+#             "qr_mismatches": stats,
+#             "formula_errors": formula_result["stats"]["errors_count"],
+#             "status": "ok" if (stats["mismatches"] == 0 and formula_result["stats"]["errors_count"] == 0) else "mismatch_found"
+#         },
+#         "validation_view": _build_validation_view(
+#             ner_data, discrepancies, formula_result,job_id=job_id,  image_version=report_filename
+#         ),
+#         "report_url": f"/api/report/{report_filename}",
+#     }
 
+
+# def _stream_pipeline(pdf_path: str, job_id: str, use_gpu: bool, report_filename: str):
+#     job_img_dir = _get_job_images_dir(job_id)
+#     all_pages = []  # Копим страницы для финальной валидации
+#
+#     try:
+#         # 1. Итерируемся по генератору search_structure
+#         for page_data in _run_search(pdf_path, job_img_dir, job_id):
+#             all_pages.append(page_data)
+#             # Мгновенно отправляем страницу в браузер
+#             yield json.dumps({"type": "page", "data": page_data}) + "\n"
+#
+#         # 2. Запускаем OCR и NER только после сбора всех страниц
+#         enriched = _run_extract(job_img_dir, all_pages, use_gpu=use_gpu)
+#         if not isinstance(enriched, list):
+#             yield json.dumps({"type": "error", "msg": "OCR вернул неожиданный результат"}) + "\n"
+#             return
+#
+#         ner_data = _run_ner(enriched)
+#
+#         # 3. Валидация и формулы (запускаются один раз в конце)
+#         discrepancies, stats = validate_qr_vs_tables({"ner": ner_data})
+#         tables = ner_data.get("tables", [])
+#         formula_result = check_table_formulas(tables)
+#
+#         # 4. Генерация отчёта
+#         save_report_to_docx(
+#             discrepancies, stats, formula_result, filename=str(REPORTS_DIR / report_filename)
+#         )
+#
+#         # 5. Отправляем финальный блок с подсветками и ссылкой на отчёт
+#         yield json.dumps({
+#             "type": "complete",
+#             "validation_view": _build_validation_view(
+#                 ner_data, discrepancies, formula_result, job_id=job_id, image_version=report_filename
+#             ),
+#             "report_url": f"/api/report/{report_filename}",
+#             "stats": stats
+#         }) + "\n"
+#
+#     except Exception as e:
+#         # Если что-то упадёт, отправим ошибку в тот же поток, не ломая уже показанные страницы
+#         yield json.dumps({"type": "error", "msg": str(e)}) + "\n"
+
+
+
+def _stream_pipeline(pdf_path: str, job_id: str, use_gpu: bool, report_filename: str):
     job_img_dir = _get_job_images_dir(job_id)
+    current_doc_header = {}  # Храним данные шапки текущего документа для страниц-продолжений
+
+    try:
+        for page_data in _run_search(pdf_path, job_img_dir, job_id):
+            # 1. OCR только для этой страницы (заворачиваем в список для совместимости с твоей функцией)
+            enriched = _run_extract(job_img_dir, [page_data], use_gpu=use_gpu)
+            if not enriched:
+                continue
+            page_enriched = enriched[0]
+
+            # 2. NER только для этой страницы
+            ner_page = _run_ner([page_enriched])
+            if not ner_page:
+                continue
+
+            # 3. Если это начало нового документа, запоминаем шапку
+            if page_enriched.get("is_new_doc"):
+                headers = ner_page.get("headers", [])
+                if headers:
+                    current_doc_header = headers[0]
+
+            # 4. Валидация только для этой страницы
+            # Подставляем сохранённую шапку, чтобы продолжения документа видели реквизиты
+            page_ner_for_validation = {
+                "tables": ner_page.get("tables", []),
+                "qr_codes": ner_page.get("qr_codes", []),
+                "headers": [current_doc_header] if current_doc_header else []
+            }
+            discrepancies, stats = validate_qr_vs_tables({"ner": page_ner_for_validation})
+            formula_result = check_table_formulas(ner_page.get("tables", []))
+
+            # 5. Собираем готовый объект страницы для фронтенда
+            view = _build_validation_view(
+                ner_page, discrepancies, formula_result, job_id=job_id, image_version=report_filename
+            )
+            page_payload = (view["pages"] or [{}])[0]
+            page_payload["page"] = page_enriched.get("page")
+            page_payload["image_url"] = f"/output-images/{job_id}/page_{page_enriched.get('page')}_original.jpg"
+
+            # 6. Отправляем полностью готовую страницу в браузер
+            yield json.dumps({"type": "page", "data": page_payload}) + "\n"
+
+        # Когда все страницы обработаны, отправляем финальный сигнал
+        yield json.dumps({"type": "complete", "message": "Все страницы обработаны"}) + "\n"
+
+    except Exception as e:
+        yield json.dumps({"type": "error", "msg": str(e)}) + "\n"
 
 
-    structures = _run_search(pdf_path, job_img_dir)
 
-    enriched = _run_extract(job_img_dir, structures, use_gpu=use_gpu)
 
-    empty_ner: dict[str, Any] = {"headers": [], "tables": [], "qr_codes": []}
-    if not isinstance(enriched, list):
-        return {"ner": empty_ner}
-    ner_data = _run_ner(enriched)
 
-    discrepancies, stats = validate_qr_vs_tables({"ner": ner_data})
-    tables = ner_data.get("tables", [])  # таблицы уже обогащены cells_data
-    formula_result = check_table_formulas(tables)
 
-    report_path = save_report_to_docx(
-        discrepancies, stats, formula_result, filename=str(REPORTS_DIR / report_filename)
-    )
-    print(f"Отчёт сохранён: {report_path}")
 
-    return {
-        "ner": ner_data,
-        "validation": {
-            "qr_mismatches": stats,
-            "formula_errors": formula_result["stats"]["errors_count"],
-            "status": "ok" if (stats["mismatches"] == 0 and formula_result["stats"]["errors_count"] == 0) else "mismatch_found"
-        },
-        "validation_view": _build_validation_view(
-            ner_data, discrepancies, formula_result,job_id=job_id,  image_version=report_filename
-        ),
-        "report_url": f"/api/report/{report_filename}",
-    }
+
+
+
+
+
+
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -273,14 +383,15 @@ async def index(request: Request):
     return templates.TemplateResponse(request, "index.html", {"request": request})
 
 
+
+
 @app.post("/api/parse")
-async def parse_pdf(
+async def parse_pdf_stream(
     file: UploadFile = File(...),
     use_gpu: bool = Form(False),
 ):
     if not file.filename:
         raise HTTPException(status_code=400, detail="Имя файла пустое")
-
     if not _is_pdf(file.filename, file.content_type):
         raise HTTPException(status_code=400, detail="Нужен PDF файл")
 
@@ -294,14 +405,48 @@ async def parse_pdf(
     finally:
         await file.close()
 
-    try:
-        report_filename = f"verification_{job_id}.docx"
-        payload = await anyio.to_thread.run_sync(
-            partial(_run_pipeline, str(saved_path), job_id=job_id ,use_gpu=use_gpu, report_filename=report_filename)
-        )
-        return JSONResponse(content={"job_id": job_id, "file": safe_name, **payload})
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Ошибка обработки: {e}") from e
+    report_filename = f"verification_{job_id}.docx"
+
+    # Возвращаем поток, а не обычный JSON
+    return StreamingResponse(
+        _stream_pipeline(str(saved_path), job_id, use_gpu, report_filename),
+        media_type="application/x-ndjson"
+    )
+
+
+
+
+
+
+# @app.post("/api/parse")
+# async def parse_pdf(
+#     file: UploadFile = File(...),
+#     use_gpu: bool = Form(False),
+# ):
+#     if not file.filename:
+#         raise HTTPException(status_code=400, detail="Имя файла пустое")
+#
+#     if not _is_pdf(file.filename, file.content_type):
+#         raise HTTPException(status_code=400, detail="Нужен PDF файл")
+#
+#     job_id = str(uuid.uuid4())
+#     safe_name = Path(file.filename).name
+#     saved_path = UPLOADS_DIR / f"{job_id}_{safe_name}"
+#
+#     try:
+#         with saved_path.open("wb") as f:
+#             shutil.copyfileobj(file.file, f)
+#     finally:
+#         await file.close()
+#
+#     try:
+#         report_filename = f"verification_{job_id}.docx"
+#         payload = await anyio.to_thread.run_sync(
+#             partial(_run_pipeline, str(saved_path), job_id=job_id ,use_gpu=use_gpu, report_filename=report_filename)
+#         )
+#         return JSONResponse(content={"job_id": job_id, "file": safe_name, **payload})
+#     except Exception as e:
+#         raise HTTPException(status_code=500, detail=f"Ошибка обработки: {e}") from e
 
 
 @app.get("/api/report/{report_name}")

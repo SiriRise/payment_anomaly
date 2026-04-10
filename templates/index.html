@@ -123,6 +123,7 @@
     }
 
     btn.addEventListener('click', async () => {
+
       if (!fileEl.files || !fileEl.files[0]) {
         out.textContent = "Выберите PDF файл";
         return;
@@ -136,26 +137,54 @@
         fd.append('file', fileEl.files[0]);
         fd.append('use_gpu', gpuEl.checked ? 'true' : 'false');
 
-        const resp = await fetch('/api/parse', { method: 'POST', body: fd });
-        const data = await resp.json().catch(() => ({}));
 
-        if (!resp.ok) {
-          out.textContent = JSON.stringify({ error: data }, null, 2);
-          return;
+        const resp = await fetch('/api/parse', { method: 'POST', body: fd });
+        if (!resp.ok) throw new Error(`Ошибка сервера: ${resp.status}`);
+
+        const reader = resp.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        
+        pageMap = {};
+        pageSelect.innerHTML = '';
+        viewer.style.display = 'block';
+        out.textContent = 'Загрузка страниц...';
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split('\n');
+          buffer = lines.pop(); // Оставляем незавершённую строку на следующую итерацию
+
+          for (const line of lines) {
+            if (!line.trim()) continue;
+            const msg = JSON.parse(line);
+
+            if (msg.type === 'page') {
+              const p = msg.data;
+              pageMap[String(p.page)] = p;
+              pageSelect.innerHTML += `<option value="${p.page}">Стр. ${p.page}</option>`;
+              renderPage(p.page);
+              out.textContent = `Обработано страниц: ${pageSelect.options.length}`;
+            } 
+            else if (msg.type === 'complete') {
+              out.textContent = '✅ Готово. Все страницы проверены.';
+              btn.disabled = false;
+            } 
+
+            
+            else if (msg.type === 'error') {
+              alert('Ошибка: ' + msg.msg);
+              break;
+            }
+          }
         }
-        out.textContent = JSON.stringify(data, null, 2);
-        const pages = (data.validation_view && data.validation_view.pages) || [];
-        dbg('index.html:parse_response','received validation_view payload',{pages: pages.map(p=>({page:p.page,msgCount:(p.messages||[]).length,msgTitles:(p.messages||[]).map(m=>m.title)}))},'UI1');
-        pageMap = Object.fromEntries(pages.map(p => [String(p.page), p]));
-        pageSelect.innerHTML = pages.map(p => `<option value="${p.page}">Стр. ${p.page}</option>`).join('');
-        viewer.style.display = pages.length ? 'block' : 'none';
-        if (pages.length) renderPage(pages[0].page);
-        if (data.report_url) {
-          reportLink.href = data.report_url;
-          reportLink.style.display = 'inline-block';
-        } else {
-          reportLink.style.display = 'none';
-        }
+
+
+
+        
       } catch (e) {
         out.textContent = String(e);
       } finally {

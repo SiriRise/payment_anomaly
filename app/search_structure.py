@@ -168,12 +168,12 @@ def group_cells_by_rows(cells, row_threshold=15):
     return result
 
 
-def process_pdf(pdf_path: str, output_dir: Path):
+def process_pdf(pdf_path: str, output_dir: Path, job_id: str):
     doc = fitz.open(pdf_path)
     zoom = 420 / 72
     mat = fitz.Matrix(zoom, zoom)
 
-    all_results = []
+    #all_results = []
     current_doc_idx = 0
     last_doc_id = None
 
@@ -225,7 +225,9 @@ def process_pdf(pdf_path: str, output_dir: Path):
             'content_y': content_y,
             'header': {},
             'tables': [],
-            'qr_codes': qr_codes
+            'qr_codes': qr_codes,
+            'image_url': f"/output-images/{job_id}/page_{page_num}_original.jpg",
+
         }
 
         debug_img = img_cv.copy()
@@ -272,9 +274,11 @@ def process_pdf(pdf_path: str, output_dir: Path):
 
             page_results['tables'].append(table_result)
 
-        all_results.append(page_results)
+        # all_results.append(page_results)
+
+        yield page_results
 
 
     doc.close()
-    return all_results
+    #return all_results
 
