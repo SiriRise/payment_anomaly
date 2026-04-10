@@ -30,18 +30,18 @@ OUTPUT_IMAGES_DIR = SERVICE_ROOT / "output_images"
 OUTPUT_IMAGES_DIR.mkdir(parents=True, exist_ok=True)
 
 
-def _debug_log(run_id: str, hypothesis_id: str, location: str, message: str, data: dict[str, Any]) -> None:
-    payload = {
-        "sessionId": "a34a8d",
-        "runId": run_id,
-        "hypothesisId": hypothesis_id,
-        "location": location,
-        "message": message,
-        "data": data,
-        "timestamp": int(time.time() * 1000),
-    }
-    with open("debug-a34a8d.log", "a", encoding="utf-8") as f:
-        f.write(json.dumps(payload, ensure_ascii=False) + "\n")
+# def _debug_log(run_id: str, hypothesis_id: str, location: str, message: str, data: dict[str, Any]) -> None:
+#     payload = {
+#         "sessionId": "a34a8d",
+#         "runId": run_id,
+#         "hypothesisId": hypothesis_id,
+#         "location": location,
+#         "message": message,
+#         "data": data,
+#         "timestamp": int(time.time() * 1000),
+#     }
+#     with open("debug-a34a8d.log", "a", encoding="utf-8") as f:
+#         f.write(json.dumps(payload, ensure_ascii=False) + "\n")
 
 def _ensure_project_root() -> None:
     import sys
@@ -114,14 +114,14 @@ def _build_validation_view(
     qr_by_key = {(int(q.get("doc_idx") or 0), int(q.get("qr_idx") or 0)): q for q in qr_codes}
     qr_by_page_idx = {(int(q.get("page") or 0), int(q.get("qr_idx") or 0)): q for q in qr_codes}
     # region agent log
-    _debug_log(
-        run_id,
-        "H1",
-        "main.py:_build_validation_view:start",
-        "validation view input counts",
-        {"headers": len(headers), "tables": len(tables), "qr_codes": len(qr_codes), "discrepancies": len(discrepancies)},
-    )
-    # endregion
+    # _debug_log(
+    #     run_id,
+    #     "H1",
+    #     "main.py:_build_validation_view:start",
+    #     "validation view input counts",
+    #     {"headers": len(headers), "tables": len(tables), "qr_codes": len(qr_codes), "discrepancies": len(discrepancies)},
+    # )
+    # # endregion
 
     def ensure_page(page_num: int) -> dict[str, Any]:
         if page_num not in pages:
@@ -153,13 +153,13 @@ def _build_validation_view(
         ti = int(t.get("table_idx") or 0)
         if pn > 0 and ti > 0:
             tables_by_page.setdefault(pn, []).append(ti)
-    _debug_log(
-        run_id,
-        "H6",
-        "main.py:_build_validation_view:tables_by_page",
-        "table indexes available per page",
-        {str(k): sorted(v) for k, v in tables_by_page.items()},
-    )
+    # _debug_log(
+    #     run_id,
+    #     "H6",
+    #     "main.py:_build_validation_view:tables_by_page",
+    #     "table indexes available per page",
+    #     {str(k): sorted(v) for k, v in tables_by_page.items()},
+    # )
     # endregion
 
     for d in discrepancies:
@@ -172,21 +172,21 @@ def _build_validation_view(
         table_idx = int(d.get("matched_table_idx") or 0)
         qr = qr_by_key.get((doc_idx, qr_idx)) or qr_by_page_idx.get((page, qr_idx))
         # region agent log
-        _debug_log(
-            run_id,
-            "H2",
-            "main.py:_build_validation_view:discrepancy_lookup",
-            "discrepancy key lookup",
-            {
-                "doc_idx": doc_idx,
-                "page": page,
-                "qr_idx": qr_idx,
-                "table_idx": table_idx,
-                "matched_table_idx_raw": d.get("matched_table_idx"),
-                "qr_found": qr is not None,
-                "table_found": (doc_idx, table_idx, page) in table_by_key,
-            },
-        )
+        # _debug_log(
+        #     run_id,
+        #     "H2",
+        #     "main.py:_build_validation_view:discrepancy_lookup",
+        #     "discrepancy key lookup",
+        #     {
+        #         "doc_idx": doc_idx,
+        #         "page": page,
+        #         "qr_idx": qr_idx,
+        #         "table_idx": table_idx,
+        #         "matched_table_idx_raw": d.get("matched_table_idx"),
+        #         "qr_found": qr is not None,
+        #         "table_found": (doc_idx, table_idx, page) in table_by_key,
+        #     },
+        # )
         # endregion
         if qr:
             qc = qr.get("coords") or {}
@@ -201,27 +201,27 @@ def _build_validation_view(
                 }
             )
         table = table_by_key.get((doc_idx, table_idx, page))
-        if table:
-            c = table.get("table_coords", {})
-            p["highlights"].append(
-                {
-                    "kind": "table",
-                    "label": f"Таблица #{table_idx or '?'}",
-                    "x": c.get("x", 0),
-                    "y": c.get("y", 0),
-                    "w": c.get("w", 0),
-                    "h": c.get("h", 0),
-                }
-            )
-        else:
+        #if table:
+        c = table.get("table_coords", {})
+        p["highlights"].append(
+            {
+                "kind": "table",
+                "label": f"Таблица #{table_idx or '?'}",
+                "x": c.get("x", 0),
+                "y": c.get("y", 0),
+                "w": c.get("w", 0),
+                "h": c.get("h", 0),
+            }
+        )
+        #else:
             # region agent log
-            _debug_log(
-                run_id,
-                "H3",
-                "main.py:_build_validation_view:missing_table",
-                "table from discrepancy not found in ner_data.tables",
-                {"doc_idx": doc_idx, "page": page, "table_idx": table_idx},
-            )
+            # _debug_log(
+            #     run_id,
+            #     "H3",
+            #     "main.py:_build_validation_view:missing_table",
+            #     "table from discrepancy not found in ner_data.tables",
+            #     {"doc_idx": doc_idx, "page": page, "table_idx": table_idx},
+            # )
             # endregion
         details = [f"{f}: табл={tv} / qr={qv}" for f, tv, qv in d.get("diffs", [])]
         if d.get("missing_from_table"):
@@ -245,24 +245,24 @@ def _build_validation_view(
             continue
         p = ensure_page(page)
         # region agent log
-        _debug_log(
-            run_id,
-            "H7",
-            "main.py:_build_validation_view:formula_error_item",
-            "formula error source row",
-            {"page": page, "table_idx": err.get("table_idx"), "row": err.get("row")},
-        )
+        # _debug_log(
+        #     run_id,
+        #     "H7",
+        #     "main.py:_build_validation_view:formula_error_item",
+        #     "formula error source row",
+        #     {"page": page, "table_idx": err.get("table_idx"), "row": err.get("row")},
+        # )
         # endregion
         table = next((t for t in tables if t.get("page") == page and t.get("table_idx") == err.get("table_idx")), None)
-        if table is None:
-            # region agent log
-            _debug_log(
-                run_id,
-                "H4",
-                "main.py:_build_validation_view:formula_table_lookup",
-                "formula error table lookup failed by page+table_idx",
-                {"page": page, "table_idx": err.get("table_idx"), "row": err.get("row")},
-            )
+        # if table is None:
+        #     # region agent log
+        #     _debug_log(
+        #         run_id,
+        #         "H4",
+        #         "main.py:_build_validation_view:formula_table_lookup",
+        #         "formula error table lookup failed by page+table_idx",
+        #         {"page": page, "table_idx": err.get("table_idx"), "row": err.get("row")},
+        #     )
             # endregion
         if table:
             row_cells = [c for c in table.get("cells_data", []) if c.get("row_num") == err.get("row")]
@@ -281,17 +281,17 @@ def _build_validation_view(
 
     result_pages = [pages[k] for k in sorted(pages.keys())]
     # region agent log
-    _debug_log(
-        run_id,
-        "H5",
-        "main.py:_build_validation_view:end",
-        "validation view output pages",
-        {
-            "pages_total": len(result_pages),
-            "pages_with_messages": sum(1 for p in result_pages if p.get("messages")),
-            "pages_with_highlights": sum(1 for p in result_pages if p.get("highlights")),
-        },
-    )
+    # _debug_log(
+    #     run_id,
+    #     "H5",
+    #     "main.py:_build_validation_view:end",
+    #     "validation view output pages",
+    #     {
+    #         "pages_total": len(result_pages),
+    #         "pages_with_messages": sum(1 for p in result_pages if p.get("messages")),
+    #         "pages_with_highlights": sum(1 for p in result_pages if p.get("highlights")),
+    #     },
+    # )
     # endregion
     return {"pages": result_pages}
 
