@@ -3,4 +3,5 @@
   <component name="Black">
     <option name="sdkName" value="Python 3.10 (payment_anomaly)" />
   </component>
+  <component name="ProjectRootManager" version="2" project-jdk-name="Python 3.10 (payment_anomaly)" project-jdk-type="Python SDK" />
 </project>
