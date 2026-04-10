@@ -10,16 +10,12 @@ from pyzbar.pyzbar import decode as pyzbar_decode
 
 _EASYOCR_READERS: dict[tuple[bool, str, tuple[str, ...]], Any] = {}
 KERNEL = np.ones((2, 2), np.uint8)
-OUTPUT_IMAGES_DIR = Path(__file__).resolve().parents[1] / "output_images_ich"
-allow_list = '0123456789!#%()*+,-./:;<=>?№_ ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyzАБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя'
 
 def get_easyocr_reader(*, use_gpu: bool | None = None) -> Any:
     model_dir = os.getenv("EASYOCR_MODEL_DIR", "./model")
     languages = os.getenv("EASYOCR_LANGS", "ru,en").split(",")
     languages = [x.strip() for x in languages if x.strip()]
     langs_key = tuple(languages)
-
-
 
     if use_gpu is None:
         use_gpu = os.getenv("EASYOCR_GPU", "0").strip() in {"1", "true", "True", "yes", "YES"}
@@ -45,8 +41,7 @@ def extract_header_text(img_cv: np.ndarray, doc_info: dict[str, Any], *, reader:
     header_crop = img_cv[header_y:content_y, :]
     if header_crop.size == 0:
         return {}
-    gray = cv2.cvtColor(header_crop, cv2.COLOR_BGR2GRAY)
-    result = reader.readtext(gray, detail=0)# blocklist='`{|}~ €₽'
+    result = reader.readtext(header_crop, detail=0)
     text = " ".join(result) if result else ""
     print(text)
     return {"full_text": text.strip()}
@@ -69,8 +64,7 @@ def decode_qr_code(img_cv: np.ndarray, qr_info: dict[str, Any]) -> tuple[str | N
     if qr_crop.size == 0:
         return None, None
 
-    gray = cv2.cvtColor(qr_crop, cv2.COLOR_BGR2GRAY)
-    _, binary = cv2.threshold(gray, 150, 255, cv2.THRESH_BINARY_INV)
+    _, binary = cv2.threshold(qr_crop, 150, 255, cv2.THRESH_BINARY_INV)
     closed = cv2.morphologyEx(binary, cv2.MORPH_CLOSE, KERNEL, iterations=2)
     restored = cv2.bitwise_not(closed)
     decoded = pyzbar_decode(restored)
@@ -93,11 +87,8 @@ def extract_cell_text(img_cv: np.ndarray, abs_x: int, abs_y: int, w: int, h: int
     cell_img = img_cv[y1:y2, x1:x2]
     if cell_img.size == 0:
         return ""
-    gray = cv2.cvtColor(cell_img, cv2.COLOR_BGR2GRAY)
 
-    #cv2.imwrite(str(OUTPUT_IMAGES_DIR / f"page_{abs_y}_table_{abs_x}_cells.jpg"),gray)
-
-    result = reader.readtext(gray, detail=0,min_size=1)
+    result = reader.readtext(cell_img, detail=0,min_size=1)
     text = " ".join(result) if result else ""
     return text.strip()
 
@@ -120,6 +111,9 @@ def enrich_structures_with_ocr(structures: list[dict[str, Any]], images_folder: 
             continue
 
         img_cv = cv2.imread(str(img_path))
+
+        img_cv = cv2.cvtColor(img_cv, cv2.COLOR_BGR2GRAY)
+
         if img_cv is None:
             continue
 

@@ -5,8 +5,8 @@ from pathlib import Path
 from pyzbar.pyzbar import decode
 
 
-OUTPUT_IMAGES_DIR = Path(__file__).resolve().parents[1] / "output_images"
-OUTPUT_IMAGES_DIR.mkdir(parents=True, exist_ok=True)
+# OUTPUT_IMAGES_DIR = Path(__file__).resolve().parents[1] / "output_images"
+# OUTPUT_IMAGES_DIR.mkdir(parents=True, exist_ok=True)
 
 KERNEL = np.ones((2, 2), np.uint8)
 
@@ -30,7 +30,7 @@ def has_document_header(img_cv, page_num, qr_codes=None):
         print(f"   ⏭️  Продолжение документа (max_ratio={max_ratio:.4f})")
 
     return has_header, 0
-def find_qr_codes(img_cv, page_num):
+def find_qr_codes(img_cv, page_num,output_dir: Path):
 
     qr_codes = []
 
@@ -38,9 +38,6 @@ def find_qr_codes(img_cv, page_num):
     _, binary = cv2.threshold(gray, 150, 255, cv2.THRESH_BINARY_INV)
     closed = cv2.morphologyEx(binary, cv2.MORPH_CLOSE, KERNEL, iterations=2)
     restored = cv2.bitwise_not(closed)
-    debug_path = OUTPUT_IMAGES_DIR / f"page_{page_num}_qr_restored.jpg"
-    cv2.imwrite(str(debug_path), restored)
-
     decoded_objects = decode(restored)
 
     for obj in decoded_objects:
@@ -171,7 +168,7 @@ def group_cells_by_rows(cells, row_threshold=15):
     return result
 
 
-def process_pdf(pdf_path):
+def process_pdf(pdf_path: str, output_dir: Path):
     doc = fitz.open(pdf_path)
     zoom = 420 / 72
     mat = fitz.Matrix(zoom, zoom)
@@ -189,10 +186,10 @@ def process_pdf(pdf_path):
         img = np.frombuffer(pix.samples, dtype=np.uint8).reshape((pix.height, pix.width, 3))
         img_cv = cv2.cvtColor(img, cv2.COLOR_RGB2BGR)
 
-        cv2.imwrite(str(OUTPUT_IMAGES_DIR / f"page_{page_num}_original.jpg"), img_cv)
+        cv2.imwrite(str(output_dir / f"page_{page_num}_original.jpg"), img_cv)
 
         print("\n🔍 Поиск QR-кодов...")
-        qr_codes = find_qr_codes(img_cv, page_num)
+        qr_codes = find_qr_codes(img_cv, page_num, output_dir)
         print(f"   🟩 Найдено QR-кодов: {len(qr_codes)}")
 
         print("\n🔍 Поиск таблиц...")
@@ -273,11 +270,8 @@ def process_pdf(pdf_path):
                                   (cell['x'] + cell['w'], cell['y'] + cell['h']), (255, 0, 0), 1)
                 table_result['rows'].append(row_result)
 
-            cv2.imwrite(str(OUTPUT_IMAGES_DIR / f"page_{page_num}_table_{table_idx}_cells.jpg"), table_img)
-            cv2.rectangle(debug_img, (x, y), (x + w, y + h), (0, 255, 0), 2)
             page_results['tables'].append(table_result)
 
-        cv2.imwrite(str(OUTPUT_IMAGES_DIR / f"page_{page_num}_tables.jpg"), debug_img)
         all_results.append(page_results)
 
 

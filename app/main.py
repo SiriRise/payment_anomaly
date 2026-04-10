@@ -60,15 +60,27 @@ def _is_pdf(filename: str, content_type: str | None) -> bool:
     return filename.lower().endswith(".pdf")
 
 
-def _run_search(pdf_path: str) -> Any:
+def _run_search(pdf_path: str, output_dir: Path) -> Any:
     _ensure_project_root()
-    return process_pdf(pdf_path)
+    return process_pdf(pdf_path, output_dir)
+
+def _get_job_images_dir(job_id: str) -> Path:
+    """Создаёт и возвращает папку только для текущего запроса."""
+    job_dir = OUTPUT_IMAGES_DIR / job_id
+    job_dir.mkdir(parents=True, exist_ok=True)
+    return job_dir
 
 
-def _clear_output_images() -> None:
-    for p in OUTPUT_IMAGES_DIR.glob("*"):
-        if p.is_file():
-            p.unlink(missing_ok=True)
+
+
+
+
+
+
+# def _clear_output_images() -> None:
+#     for p in OUTPUT_IMAGES_DIR.glob("*"):
+#         if p.is_file():
+#             p.unlink(missing_ok=True)
 
 
 def _run_ner(pages: list) -> dict:
@@ -81,130 +93,153 @@ def _run_extract(img_folder: str, structures: Any, *, use_gpu: bool) -> Any:
     if not isinstance(structures, list):
         return structures
     return enrich_structures_with_ocr(
-        structures, images_folder=img_folder, max_workers=4, use_gpu=use_gpu
+        structures, images_folder=str(img_folder), max_workers=4, use_gpu=use_gpu
     )
 
 
 def _build_validation_view(
-    ner_data: dict, discrepancies: list, formula_result: dict, image_version: str
+        ner_data: dict, discrepancies: list, formula_result: dict,job_id, image_version: str
 ) -> dict[str, Any]:
+    if not ner_data:
+        ner_data = {}
+    if not formula_result:
+        formula_result = {}
+
     run_id = f"view-{uuid.uuid4().hex[:8]}"
     pages: dict[int, dict[str, Any]] = {}
     headers = ner_data.get("headers", []) or []
     tables = ner_data.get("tables", []) or []
     qr_codes = ner_data.get("qr_codes", []) or []
-    table_by_key = {(int(t.get("doc_idx") or 0), int(t.get("table_idx") or 0), int(t.get("page") or 0)): t for t in tables}
-    qr_by_key = {(int(q.get("doc_idx") or 0), int(q.get("qr_idx") or 0)): q for q in qr_codes}
-    qr_by_page_idx = {(int(q.get("page") or 0), int(q.get("qr_idx") or 0)): q for q in qr_codes}
+
+    # Безопасное создание словарей (игнорируем None-элементы в списках)
+    table_by_key = {}
+    for t in tables:
+        if t is None: continue
+        key = (int(t.get("doc_idx") or 0), int(t.get("table_idx") or 0), int(t.get("page") or 0))
+        table_by_key[key] = t
+
+    qr_by_key = {}
+    qr_by_page_idx = {}
+    for q in qr_codes:
+        if q is None: continue
+        key1 = (int(q.get("doc_idx") or 0), int(q.get("qr_idx") or 0))
+        key2 = (int(q.get("page") or 0), int(q.get("qr_idx") or 0))
+        qr_by_key[key1] = q
+        qr_by_page_idx[key2] = q
 
     def ensure_page(page_num: int) -> dict[str, Any]:
         if page_num not in pages:
             pages[page_num] = {
                 "page": page_num,
-                "image_url": f"/output-images/page_{page_num}_original.jpg?v={image_version}",
+                "image_url": f"/output-images/{job_id}/page_{page_num}_original.jpg?v={image_version}",
                 "highlights": [],
                 "messages": [],
             }
         return pages[page_num]
 
-    for p in headers:
+    for p in (headers or []):
+        if p is None: continue
         pn = int(p.get("page") or 0)
-        if pn > 0:
-            ensure_page(pn)
-    for p in tables:
+        if pn > 0: ensure_page(pn)
+    for p in (tables or []):
+        if p is None: continue
         pn = int(p.get("page") or 0)
-        if pn > 0:
-            ensure_page(pn)
-    for p in qr_codes:
+        if pn > 0: ensure_page(pn)
+    for p in (qr_codes or []):
+        if p is None: continue
         pn = int(p.get("page") or 0)
-        if pn > 0:
-            ensure_page(pn)
+        if pn > 0: ensure_page(pn)
 
-    tables_by_page: dict[int, list[int]] = {}
-    for t in tables:
-        pn = int(t.get("page") or 0)
-        ti = int(t.get("table_idx") or 0)
-        if pn > 0 and ti > 0:
-            tables_by_page.setdefault(pn, []).append(ti)
-
-    for d in discrepancies:
+    for d in (discrepancies or []):
+        if d is None: continue
         page = int(d.get("page") or 0)
-        if page <= 0:
-            continue
+        if page <= 0: continue
+
         p = ensure_page(page)
         doc_idx = int(d.get("doc_idx") or 0)
         qr_idx = int(d.get("qr_idx") or 0)
         table_idx = int(d.get("matched_table_idx") or 0)
+
         qr = qr_by_key.get((doc_idx, qr_idx)) or qr_by_page_idx.get((page, qr_idx))
         if qr:
             qc = qr.get("coords") or {}
-            p["highlights"].append(
-                {
-                    "kind": "qr",
-                    "label": f"QR #{qr_idx or '?'}",
-                    "x": qc.get("x", qr.get("x", 0)),
-                    "y": qc.get("y", qr.get("y", 0)),
-                    "w": qc.get("w", qr.get("w", 0)),
-                    "h": qc.get("h", qr.get("h", 0)),
-                }
-            )
+            p["highlights"].append({
+                "kind": "qr",
+                "label": f"QR #{qr_idx or '?'}",
+                "x": qc.get("x", qr.get("x", 0)),
+                "y": qc.get("y", qr.get("y", 0)),
+                "w": qc.get("w", qr.get("w", 0)),
+                "h": qc.get("h", qr.get("h", 0)),
+            })
+
         table = table_by_key.get((doc_idx, table_idx, page))
-        c = table.get("table_coords", {})
-        p["highlights"].append(
-            {
+        if table:  # ✅ КРИТИЧЕСКОЕ ИСПРАВЛЕНИЕ
+            c = table.get("table_coords", {})
+            p["highlights"].append({
                 "kind": "table",
                 "label": f"Таблица #{table_idx or '?'}",
                 "x": c.get("x", 0),
                 "y": c.get("y", 0),
                 "w": c.get("w", 0),
                 "h": c.get("h", 0),
-            }
-        )
-        details = [f"{f}: табл={tv} / qr={qv}" for f, tv, qv in d.get("diffs", [])]
+            })
+        else:
+            # Таблица не найдена в extracted data, пропускаем подсветку
+            pass
+
+        details = [f"{f}: табл={tv} / qr={qv}" for f, tv, qv in d.get("diffs", []) or []]
         if d.get("missing_from_table"):
             details.append(f"Нет в таблице (есть в QR): {', '.join(d.get('missing_from_table', []))}")
         if d.get("missing_requisites"):
-            details.append(f"В таблице неполный набор реквизитов, отсутствуют: {', '.join(d.get('missing_requisites', []))}")
+            details.append(
+                f"В таблице неполный набор реквизитов, отсутствуют: {', '.join(d.get('missing_requisites', []))}")
         if d.get("ls_error"):
             ls = d["ls_error"]
             details.append(f"ЛС: шапка={ls.get('header_val')} / qr={ls.get('qr_val')}")
-        p["messages"].append(
-            {
-                "kind": "qr_mismatch",
-                "title": f"{d.get('type', 'Несовпадение')} (QR #{qr_idx or '?'} ↔ Таблица #{table_idx or '?'})",
-                "text": "; ".join(details) if details else d.get("details", ""),
-            }
-        )
+
+        p["messages"].append({
+            "kind": "qr_mismatch",
+            "title": f"{d.get('type', 'Несовпадение')} (QR #{qr_idx or '?'} ↔ Таблица #{table_idx or '?'})",
+            "text": "; ".join(details) if details else d.get("details", ""),
+        })
 
     for err in formula_result.get("errors", []) or []:
+        if err is None: continue
         page = int(err.get("page") or 0)
-        if page <= 0:
-            continue
+        if page <= 0: continue
         p = ensure_page(page)
-        table = next((t for t in tables if t.get("page") == page and t.get("table_idx") == err.get("table_idx")), None)
+        table = next((t for t in tables if t and t.get("page") == page and t.get("table_idx") == err.get("table_idx")),
+                     None)
         if table:
-            row_cells = [c for c in table.get("cells_data", []) if c.get("row_num") == err.get("row")]
+            row_cells = [c for c in table.get("cells_data", []) if c and c.get("row_num") == err.get("row")]
             if row_cells:
                 xs = [c["coords"]["x"] for c in row_cells]
                 ys = [c["coords"]["y"] for c in row_cells]
                 x2 = [c["coords"]["x"] + c["coords"]["w"] for c in row_cells]
                 y2 = [c["coords"]["y"] + c["coords"]["h"] for c in row_cells]
-                p["highlights"].append(
-                    {"kind": "formula", "x": min(xs), "y": min(ys), "w": max(x2) - min(xs), "h": max(y2) - min(ys)}
-                )
+                p["highlights"].append({
+                    "kind": "formula", "x": min(xs), "y": min(ys),
+                    "w": max(x2) - min(xs), "h": max(y2) - min(ys)
+                })
         msg = "; ".join(
-            f"{x.get('formula')}: ожид. {x.get('expected'):.2f}, факт {x.get('actual'):.2f}" for x in err.get("errors", [])
+            f"{x.get('formula')}: ожид. {x.get('expected'):.2f}, факт {x.get('actual'):.2f}"
+            for x in err.get("errors", []) or [] if x is not None
         )
-        p["messages"].append({"kind": "formula_error", "title": f"Таблица {err.get('table_idx')} строка {err.get('row')}", "text": msg})
+        p["messages"].append(
+            {"kind": "formula_error", "title": f"Таблица {err.get('table_idx')} строка {err.get('row')}", "text": msg})
 
     result_pages = [pages[k] for k in sorted(pages.keys())]
     return {"pages": result_pages}
 
+def _run_pipeline(pdf_path: str,job_id: str, *, use_gpu: bool, report_filename: str) -> dict[str, Any]:
 
-def _run_pipeline(pdf_path: str, *, use_gpu: bool, report_filename: str) -> dict[str, Any]:
-    _clear_output_images()
-    structures = _run_search(pdf_path)
-    enriched = _run_extract(str(OUTPUT_IMAGES_DIR), structures, use_gpu=use_gpu)
+    job_img_dir = _get_job_images_dir(job_id)
+
+
+    structures = _run_search(pdf_path, job_img_dir)
+
+    enriched = _run_extract(job_img_dir, structures, use_gpu=use_gpu)
+
     empty_ner: dict[str, Any] = {"headers": [], "tables": [], "qr_codes": []}
     if not isinstance(enriched, list):
         return {"ner": empty_ner}
@@ -222,13 +257,12 @@ def _run_pipeline(pdf_path: str, *, use_gpu: bool, report_filename: str) -> dict
     return {
         "ner": ner_data,
         "validation": {
-                          "qr_mismatches": stats,
-                          "formula_errors": formula_result["stats"]["errors_count"],
-                          "status": "ok" if (stats["mismatches"] == 0 and formula_result["stats"][
-                              "errors_count"] == 0) else "mismatch_found"
-                      },
+            "qr_mismatches": stats,
+            "formula_errors": formula_result["stats"]["errors_count"],
+            "status": "ok" if (stats["mismatches"] == 0 and formula_result["stats"]["errors_count"] == 0) else "mismatch_found"
+        },
         "validation_view": _build_validation_view(
-            ner_data, discrepancies, formula_result, image_version=report_filename
+            ner_data, discrepancies, formula_result,job_id=job_id,  image_version=report_filename
         ),
         "report_url": f"/api/report/{report_filename}",
     }
@@ -263,7 +297,7 @@ async def parse_pdf(
     try:
         report_filename = f"verification_{job_id}.docx"
         payload = await anyio.to_thread.run_sync(
-            partial(_run_pipeline, str(saved_path), use_gpu=use_gpu, report_filename=report_filename)
+            partial(_run_pipeline, str(saved_path), job_id=job_id ,use_gpu=use_gpu, report_filename=report_filename)
         )
         return JSONResponse(content={"job_id": job_id, "file": safe_name, **payload})
     except Exception as e:
