@@ -1,13 +1,14 @@
 from __future__ import annotations
+
 import os
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
-import cv2
-import numpy as np
-import easyocr
-from pyzbar.pyzbar import decode as pyzbar_decode
 
+import cv2
+import easyocr
+import numpy as np
+from pyzbar.pyzbar import decode as pyzbar_decode
 
 _EASYOCR_READERS: dict[tuple[bool, str, tuple[str, ...]], Any] = {}
 KERNEL = np.ones((2, 2), np.uint8)
@@ -26,7 +27,8 @@ def get_easyocr_reader(*, use_gpu: bool | None = None) -> Any:
     if key in _EASYOCR_READERS:
         return _EASYOCR_READERS[key]
 
-    reader = easyocr.Reader(languages, gpu=bool(use_gpu), model_storage_directory=model_dir) #user_network_directory="user_network",recog_network='custom_example',
+    reader = easyocr.Reader(languages, gpu=bool(use_gpu),
+                            model_storage_directory=model_dir)  # user_network_directory="user_network",recog_network='custom_example',
     _EASYOCR_READERS[key] = reader
     return reader
 
@@ -91,7 +93,7 @@ def extract_cell_text(img_cv: np.ndarray, abs_x: int, abs_y: int, w: int, h: int
     if cell_img.size == 0:
         return ""
 
-    result = reader.readtext(cell_img, detail=0,min_size=2)
+    result = reader.readtext(cell_img, detail=0, min_size=2)
 
     text = " ".join(result) if result else ""
 
@@ -131,7 +133,6 @@ def enrich_structures_with_ocr(structures: list[dict[str, Any]], images_folder: 
         # cv2.imwrite(str(images_folder / f"page_{page_num}_TEST.jpg"), img_cv)
         #
 
-
         if img_cv is None:
             continue
 
@@ -163,8 +164,6 @@ def enrich_structures_with_ocr(structures: list[dict[str, Any]], images_folder: 
             doc_info["qr_codes"] = new_qr_codes
 
         tables = doc_info.get("tables", []) or []
-
-
 
         if isinstance(tables, list) and tables:
             with ThreadPoolExecutor(max_workers=max_workers) as ex:
@@ -201,7 +200,6 @@ def enrich_structures_with_ocr(structures: list[dict[str, Any]], images_folder: 
                     def _do_one(args: tuple[int, int, int, int]) -> str:
                         ax, ay, cw, ch = args
                         return extract_cell_text(img_cv, ax, ay, cw, ch, reader=reader)
-
 
                     texts = list(ex.map(_do_one, cell_args))
 

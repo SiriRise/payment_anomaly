@@ -1,12 +1,14 @@
 from __future__ import annotations
+
 import re
 from functools import lru_cache
 from typing import Any
+
 import spacy
 from spacy.matcher import Matcher
 
 try:
-    nlp = spacy.load("ru_core_news_sm")
+    nlp = spacy.load("ru_core_news_sm", disable=["parser", "ner", "lemmatizer"])
 except Exception as e:
     raise RuntimeError(
         "Модель ru_core_news_sm не найдена. Установи: python -m spacy download ru_core_news_sm"
@@ -16,51 +18,45 @@ except Exception as e:
 def _digits_only(s: str) -> str:
     return "".join(c for c in s if c.isdigit())
 
+
 def parse_qr_gost(text: str | None) -> dict:
     if not text or "ST00012" not in text:
         return {}
 
-    result: dict = {}
-    parts = text.split("|")
-
-    data_map: dict[str, str] = {}
-    for part in parts:
+    data_map = {}
+    for part in text.split("|"):
         if "=" in part:
             key, val = part.split("=", 1)
             data_map[key] = val
 
-    if "Name" in data_map:
-        result["org_name"] = data_map["Name"]
-    if "PayeeINN" in data_map:
-        inn = _digits_only(data_map["PayeeINN"])
-        result["inn"] = inn
-    if "BIC" in data_map:
-        bik = _digits_only(data_map["BIC"])
-        result["bik"] = bik
-    if "KPP" in data_map:
-        kpp = _digits_only(data_map["KPP"])
-        result["kpp"] = kpp
-    if "PersonalAcc" in data_map:
-        acc = _digits_only(data_map["PersonalAcc"])
-        result["rs_account"] = acc
-    if "Sum" in data_map:
-        result["sum"] = data_map["Sum"]
-    if "PaymPeriod" in data_map:
-        result["period"] = data_map["PaymPeriod"]
-    if "Purpose" in data_map:
-        result["purpose"] = data_map["Purpose"]
-    if "LastName" in data_map:
-        result["lastName"] = data_map["LastName"]
-    if "FirstName" in data_map:
-        result["firstName"] = data_map["FirstName"]
-    if "MiddleName" in data_map:
-        result["middleName"] = data_map["MiddleName"]
-    if "PayerAddress" in data_map:
-        result["payerAddress"] = data_map["PayerAddress"]
-    if "CorrespAcc" in data_map:
-        result["correspAcc"] = data_map["CorrespAcc"]
-    result["source_type"] = "QR_CODE"
+    mapping = {
+        "Name": ("org_name", False),
+        "PayeeINN": ("inn", True),
+        "BIC": ("bik", True),
+        "KPP": ("kpp", True),
+        "PersonalAcc": ("rs_account", True),
+        "Sum": ("sum", False),
+        "PaymPeriod": ("period", False),
+        "Purpose": ("purpose", False),
+        "LastName": ("lastName", False),
+        "FirstName": ("firstName", False),
+        "MiddleName": ("middleName", False),
+        "PayerAddress": ("payerAddress", False),
+        "CorrespAcc": ("correspAcc", False),
+    }
+
+    result = {}
+    for qr_key, (our_key, clean_digits) in mapping.items():
+        if qr_key in data_map:
+            val = data_map[qr_key]
+            if clean_digits:
+                val = _digits_only(val)
+            result[our_key] = val
+
+    if result:
+        result["source_type"] = "QR_CODE"
     return result
+
 
 def create_requisites_matcher() -> Matcher:
     matcher = Matcher(nlp.vocab)
@@ -105,11 +101,11 @@ def create_requisites_matcher() -> Matcher:
     )
 
     rs_variants = [
-        "р/с","р с","p/c","plc","p c","plc","pc","рc:","рc","c","c:","pic","pic:","pIс:","pic","рic","piс",
-        "рiс","р/сч","с:","p с","p с:","с","р/сч","p/cч","р/cч","p/сч","р/сч",
+        "р/с", "р с", "p/c", "plc", "p c", "plc", "pc", "рc:", "рc", "c", "c:", "pic", "pic:", "pIс:", "pic", "рic",
+        "piс",
+        "рiс", "р/сч", "с:", "p с", "p с:", "с", "р/сч", "p/cч", "р/cч", "p/сч", "р/сч",
 
     ]
-
     matcher.add(
         "RS_TAG",
         [
@@ -120,9 +116,9 @@ def create_requisites_matcher() -> Matcher:
                 {"LIKE_NUM": True, "OP": "?"},
             ],
             [
-                {"LOWER": {"IN": ["р","p"]}},
+                {"LOWER": {"IN": ["р", "p"]}},
                 {"IS_PUNCT": True, "OP": "*"},
-                {"LOWER": {"IN": ["сч","c:","c","ic:","ic"]}},
+                {"LOWER": {"IN": ["сч", "c:", "c", "ic:", "ic"]}},
                 {"IS_PUNCT": True, "OP": "*"},
                 {"IS_SPACE": True, "OP": "*"},
                 {"LIKE_NUM": True, "OP": "?"},
@@ -131,22 +127,17 @@ def create_requisites_matcher() -> Matcher:
         ],
     )
 
-    _num = {"TEXT": {"REGEX": r"^\d{4,18}[A-Za-zА-Яа-яёЁ]?$"}, "OP": "?"}
-
-    # Разделитель между меткой и номером (двоеточие, пробелы или их отсутствие)
-    _mid = [{"IS_PUNCT": True, "OP": "*"}, {"IS_SPACE": True, "OP": "*"}]
-
+    num = {"TEXT": {"REGEX": r"^\d{4,18}[A-Za-zА-Яа-яёЁ]?$"}, "OP": "?"}
+    mid = [{"IS_PUNCT": True, "OP": "*"}, {"IS_SPACE": True, "OP": "*"}]
     matcher.add("LS_TAG", [
-        # 1. Слитные/однословные варианты
-        [{"LOWER": {"IN": ["л/с:","л/с", "лс", "l/s", "ls", "лич.сч", "личсч"]}}, *_mid, _num],
 
-        # 2. Разбитые варианты (Л / С, лич . сч)
+        [{"LOWER": {"IN": ["л/с:", "л/с", "лс", "l/s", "ls", "лич.сч", "личсч"]}}, *mid, num],
         [
             {"LOWER": {"IN": ["л", "l", "лич"]}},
             {"IS_PUNCT": True, "OP": "*"},
-            {"LOWER": {"IN": ["с","с:", "s", "сч"]}},
-            *_mid,
-            _num
+            {"LOWER": {"IN": ["с", "с:", "s", "сч"]}},
+            *mid,
+            num
         ]
     ])
 
@@ -168,7 +159,7 @@ def create_requisites_matcher() -> Matcher:
         "SUM_OWNER_TAG",
         [
             [
-                {"LOWER": {"IN": sum_owner_variants_1}, "OP":"*"},
+                {"LOWER": {"IN": sum_owner_variants_1}, "OP": "*"},
                 {"LOWER": {"IN": sum_owner_variants_2}},
                 {"IS_PUNCT": True, "OP": "*"},
                 {"IS_SPACE": True, "OP": "*"},
@@ -177,40 +168,37 @@ def create_requisites_matcher() -> Matcher:
         ],
     )
     address_triggers = [
-        "адрес", "адрес помещения", "адрес объекта", "местонахождение", "расположен","помещения"
+        "адрес", "адрес помещения", "адрес объекта", "местонахождение", "расположен", "помещения"
     ]
 
     matcher.add(
         "ADDRESS_TAG",
         [[
-                {"LOWER": {"IN": address_triggers}},
-                {"ORTH": ":", "OP": "?"},
-                {"IS_SPACE": True, "OP": "*"},
-                # Захватываем ВСЁ до конца строки
-                #{"TEXT": {"REGEX": r".*"}, "OP": "+"}]
-                {"TEXT": {"NOT_IN": ["Оплатить", "Внимание!", "Площадь", "Кол-во", "Количество",
-                "Временно", "Тип", "ФИО", "Плательщик", "Собственник", "Наниматель",
-                "собственника/нанимателя", "нанимателя","Плата"]}, "OP": "+"}]
+            {"LOWER": {"IN": address_triggers}},
+            {"ORTH": ":", "OP": "?"},
+            {"IS_SPACE": True, "OP": "*"},
+            {"TEXT": {"NOT_IN": ["Оплатить", "Внимание!", "Площадь", "Кол-во", "Количество",
+                                 "Временно", "Тип", "ФИО", "Плательщик", "Собственник", "Наниматель",
+                                 "собственника/нанимателя", "нанимателя", "Плата"]}, "OP": "+"}]
         ]
     )
 
     owner_variants = [
-        "наниматель", "нанимателя", "нанимателю", "нанимателем", "наниматели", "нанимателей","собственника/нанимателя", "нанимателя/собственника"  # варианты со слешем
+        "наниматель", "нанимателя", "нанимателю", "нанимателем", "наниматели", "нанимателей", "собственника/нанимателя",
+        "нанимателя/собственника"  # варианты со слешем
     ]
     matcher.add(
         "OWNER_TAG",
         [[
-                {"LOWER": {"IN": owner_variants}},
-                {"ORTH": ":", "OP": "?"},
-                {"IS_SPACE": True, "OP": "*"},
-                {"TEXT": {"NOT_IN": ["Оплатить", "Внимание", "Площадь","Внимание!", "Кол-во"]}, "OP": "+"}]
+            {"LOWER": {"IN": owner_variants}},
+            {"ORTH": ":", "OP": "?"},
+            {"IS_SPACE": True, "OP": "*"},
+            {"TEXT": {"NOT_IN": ["Оплатить", "Внимание", "Площадь", "Внимание!", "Кол-во"]}, "OP": "+"}]
         ]
-
-
     )
 
-
     return matcher
+
 
 def extract_entities_from_text(text: str, matcher: Matcher) -> dict:
     if not text or len(text.strip()) < 5:
@@ -226,13 +214,12 @@ def extract_entities_from_text(text: str, matcher: Matcher) -> dict:
         if rule_name == "LS_TAG":
             num_match = re.search(r'(\d{4,18}\s?[A-Za-zА-Яа-яёЁ]?)', span.text)
             if num_match:
-                account = num_match.group(1).replace(" ", "")  # склеиваем, если spaCy разбил "123 R"
+                account = num_match.group(1).replace(" ", "")
                 result["ls_account"] = account
             continue
 
         numbers = "".join(t.text for t in span if t.like_num)
         clean_num = re.sub(r"\D", "", numbers)
-
 
         if rule_name == "AREA_TAG":
             result["area"] = numbers
@@ -281,45 +268,41 @@ def warm_spacy() -> None:
     nlp("Прогрев модели.")
 
 
-def iter_cells(table: dict) -> Any:
-    if "cells" in table and isinstance(table.get("cells"), list):
-        for c in table["cells"]:
-            yield c, (c.get("row_num", 0) if isinstance(c, dict) else 0)
-        return
-    for row in table.get("rows") or []:
-        if not isinstance(row, dict):
-            continue
-        rn = int(row.get("row_num", 0) or 0)
-        for c in row.get("cells") or []:
-            yield c, rn
+def iter_cells(table: dict):
+    rows = table.get("rows") or []
+    for row in rows:
+        if not isinstance(row, dict): continue
+        rn = int(row.get("row_num", 0))
+        for cell in row.get("cells") or []:
+            if isinstance(cell, dict):
+                yield cell, rn
 
 
 def _table_record(table: dict, page: int, doc_idx: int, matcher: Matcher) -> dict:
-    texts: list[str] = []
-    cells_data: list[dict] = []
-    for cell, rrow in iter_cells(table):
-        ct = cell.get("text", "") if isinstance(cell, dict) else ""
+    texts = []
+    cells_data = []
+
+    for cell, rn in iter_cells(table):
+        ct = cell.get("text", "").strip()
         if ct:
             texts.append(ct)
-        rn = cell.get("row_num") if isinstance(cell, dict) else None
-        if rn is None or rn == 0:
-            rn = rrow
-        cells_data.append(
-            {
-                "cell_idx": cell.get("cell_idx", 0) if isinstance(cell, dict) else 0,
-                "row_num": rn,
-                "col_num": cell.get("col_num", 0) if isinstance(cell, dict) else 0,
-                "text": ct,
-                "coords": {
-                    "x": cell.get("abs_x", 0) if isinstance(cell, dict) else 0,
-                    "y": cell.get("abs_y", 0) if isinstance(cell, dict) else 0,
-                    "w": cell.get("w", 0) if isinstance(cell, dict) else 0,
-                    "h": cell.get("h", 0) if isinstance(cell, dict) else 0,
-                },
+
+        cells_data.append({
+            "cell_idx": cell.get("cell_idx", 0),
+            "row_num": rn,
+            "col_num": cell.get("col_num", 0),
+            "text": ct,
+            "coords": {
+                "x": cell.get("abs_x", 0),  # Маппим abs_x -> x
+                "y": cell.get("abs_y", 0),  # Маппим abs_y -> y
+                "w": cell.get("w", 0),
+                "h": cell.get("h", 0)
             }
-        )
+        })
+
     blob = " ".join(texts)
-    table_entities = extract_entities_from_text(blob, matcher) if blob.strip() else {}
+    table_entities = extract_entities_from_text(blob, matcher) if blob else {}
+
     return {
         "page": page,
         "doc_idx": doc_idx,
