@@ -316,26 +316,40 @@ def _build_validation_view(
 
 def _stream_pipeline(pdf_path: str, job_id: str, use_gpu: bool, report_filename: str):
     job_img_dir = _get_job_images_dir(job_id)
-    current_doc_header = {}  # Храним данные шапки текущего документа для страниц-продолжений
+    current_doc_header: dict = {}  # Храним данные шапки текущего документа для страниц-продолжений
 
     try:
         for page_data in _run_search(pdf_path, job_img_dir, job_id):
+            is_new = page_data.get("is_new_doc", False)
+
             # 1. OCR только для этой страницы (заворачиваем в список для совместимости с твоей функцией)
             enriched = _run_extract(job_img_dir, [page_data], use_gpu=use_gpu)
             if not enriched:
                 continue
             page_enriched = enriched[0]
 
+            if is_new:
+                h = page_enriched.get("header") or {}
+                if h:
+                    current_header = h.copy()
+            else:
+                # Продолжение документа: подставляем сохранённую шапку, чтобы NER и валидация её видели
+                page_enriched["header"] = current_doc_header.copy()
+
+
+
+
+
             # 2. NER только для этой страницы
             ner_page = _run_ner([page_enriched])
             if not ner_page:
                 continue
 
-            # 3. Если это начало нового документа, запоминаем шапку
-            if page_enriched.get("is_new_doc"):
-                headers = ner_page.get("headers", [])
-                if headers:
-                    current_doc_header = headers[0]
+            # # 3. Если это начало нового документа, запоминаем шапку
+            # if page_enriched.get("is_new_doc"):
+            #     headers = ner_page.get("headers", [])
+            #     if headers:
+            #         current_doc_header = headers[0]
 
             # 4. Валидация только для этой страницы
             # Подставляем сохранённую шапку, чтобы продолжения документа видели реквизиты
@@ -362,6 +376,8 @@ def _stream_pipeline(pdf_path: str, job_id: str, use_gpu: bool, report_filename:
         yield json.dumps({"type": "complete", "message": "Все страницы обработаны"}) + "\n"
 
     except Exception as e:
+        import traceback
+        traceback.print_exc()
         yield json.dumps({"type": "error", "msg": str(e)}) + "\n"
 
 

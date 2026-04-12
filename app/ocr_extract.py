@@ -8,8 +8,15 @@ import numpy as np
 import easyocr
 from pyzbar.pyzbar import decode as pyzbar_decode
 
+import pytesseract
+from PIL import Image
+pytesseract.pytesseract.tesseract_cmd = r'C:\Program Files\Tesseract-OCR\tesseract.exe'
+
+
+
 _EASYOCR_READERS: dict[tuple[bool, str, tuple[str, ...]], Any] = {}
 KERNEL = np.ones((2, 2), np.uint8)
+
 
 def get_easyocr_reader(*, use_gpu: bool | None = None) -> Any:
     model_dir = os.getenv("EASYOCR_MODEL_DIR", "./model")
@@ -41,7 +48,8 @@ def extract_header_text(img_cv: np.ndarray, doc_info: dict[str, Any], *, reader:
     header_crop = img_cv[header_y:content_y, :]
     if header_crop.size == 0:
         return {}
-    result = reader.readtext(header_crop, detail=0)
+    result = reader.readtext(header_crop, detail=0, min_size=1)
+
     text = " ".join(result) if result else ""
     print(text)
     return {"full_text": text.strip()}
@@ -88,8 +96,10 @@ def extract_cell_text(img_cv: np.ndarray, abs_x: int, abs_y: int, w: int, h: int
     if cell_img.size == 0:
         return ""
 
-    result = reader.readtext(cell_img, detail=0,min_size=1)
+    result = reader.readtext(cell_img, detail=0,min_size=2)
+
     text = " ".join(result) if result else ""
+
     return text.strip()
 
 
@@ -110,9 +120,22 @@ def enrich_structures_with_ocr(structures: list[dict[str, Any]], images_folder: 
         if not img_path.exists():
             continue
 
-        img_cv = cv2.imread(str(img_path))
+        # img_cv = cv2.imread(str(img_path))
+        #
+        # img_cv = cv2.cvtColor(img_cv, cv2.COLOR_BGR2GRAY)
+        img_cv = cv2.imread(str(img_path), cv2.IMREAD_GRAYSCALE)
 
-        img_cv = cv2.cvtColor(img_cv, cv2.COLOR_BGR2GRAY)
+        # _, img_cv = cv2.threshold(img_cv, 16, 255, cv2.THRESH_BINARY)
+        # k_size = max(1, 2 * (0 // 2) + 1)
+        # kernel = np.ones((k_size, k_size), np.uint8)
+        # eroded_img = cv2.erode(img_cv, kernel, iterations=1)
+        # display = cv2.cvtColor(eroded_img, cv2.COLOR_GRAY2BGR)
+        #
+        # img_cv = display
+        #
+        # cv2.imwrite(str(images_folder / f"page_{page_num}_TEST.jpg"), img_cv)
+        #
+
 
         if img_cv is None:
             continue
@@ -145,69 +168,73 @@ def enrich_structures_with_ocr(structures: list[dict[str, Any]], images_folder: 
             doc_info["qr_codes"] = new_qr_codes
 
         tables = doc_info.get("tables", []) or []
+
+
+
         if isinstance(tables, list) and tables:
-            for t_idx, table in enumerate(tables):
-                if not isinstance(table, dict):
-                    continue
-
-                rows = table.get("rows", []) or []
-                if not isinstance(rows, list) or not rows:
-                    continue
-
-                cell_ptrs: list[tuple[int, int]] = []
-                cell_args: list[tuple[int, int, int, int]] = []
-
-                for r_idx, row in enumerate(rows):
-                    if not isinstance(row, dict):
+            with ThreadPoolExecutor(max_workers=max_workers) as ex:
+                for t_idx, table in enumerate(tables):
+                    if not isinstance(table, dict):
                         continue
-                    row_cells = row.get("cells", []) or []
-                    if not isinstance(row_cells, list) or not row_cells:
+
+                    rows = table.get("rows", []) or []
+                    if not isinstance(rows, list) or not rows:
                         continue
-                    for c_idx, cell in enumerate(row_cells):
-                        if not isinstance(cell, dict):
+
+                    cell_ptrs: list[tuple[int, int]] = []
+                    cell_args: list[tuple[int, int, int, int]] = []
+
+                    for r_idx, row in enumerate(rows):
+                        if not isinstance(row, dict):
                             continue
-                        cell_ptrs.append((r_idx, c_idx))
-                        cell_args.append(
-                            (
-                                int(cell.get("abs_x", 0) or 0),
-                                int(cell.get("abs_y", 0) or 0),
-                                int(cell.get("w", 0) or 0),
-                                int(cell.get("h", 0) or 0),
+                        row_cells = row.get("cells", []) or []
+                        if not isinstance(row_cells, list) or not row_cells:
+                            continue
+                        for c_idx, cell in enumerate(row_cells):
+                            if not isinstance(cell, dict):
+                                continue
+                            cell_ptrs.append((r_idx, c_idx))
+                            cell_args.append(
+                                (
+                                    int(cell.get("abs_x", 0) or 0),
+                                    int(cell.get("abs_y", 0) or 0),
+                                    int(cell.get("w", 0) or 0),
+                                    int(cell.get("h", 0) or 0),
+                                )
                             )
-                        )
 
-                def _do_one(args: tuple[int, int, int, int]) -> str:
-                    ax, ay, cw, ch = args
-                    return extract_cell_text(img_cv, ax, ay, cw, ch, reader=reader)
+                    def _do_one(args: tuple[int, int, int, int]) -> str:
+                        ax, ay, cw, ch = args
+                        return extract_cell_text(img_cv, ax, ay, cw, ch, reader=reader)
 
-                with ThreadPoolExecutor(max_workers=max_workers) as ex:
+
                     texts = list(ex.map(_do_one, cell_args))
 
-                new_table = dict(table)
-                new_rows = list(rows)
+                    new_table = dict(table)
+                    new_rows = list(rows)
 
-                for i, (r_idx, c_idx) in enumerate(cell_ptrs):
-                    text = texts[i] if i < len(texts) else ""
-                    row = new_rows[r_idx]
-                    if not isinstance(row, dict):
-                        continue
-                    row_cells = row.get("cells", [])
-                    if not isinstance(row_cells, list) or c_idx >= len(row_cells):
-                        continue
-                    cell = row_cells[c_idx]
-                    if not isinstance(cell, dict):
-                        continue
-                    new_cell = dict(cell)
-                    new_cell["text"] = text
-                    row_cells = list(row_cells)
-                    row_cells[c_idx] = new_cell
-                    new_row = dict(row)
-                    new_row["cells"] = row_cells
-                    new_rows[r_idx] = new_row
+                    for i, (r_idx, c_idx) in enumerate(cell_ptrs):
+                        text = texts[i] if i < len(texts) else ""
+                        row = new_rows[r_idx]
+                        if not isinstance(row, dict):
+                            continue
+                        row_cells = row.get("cells", [])
+                        if not isinstance(row_cells, list) or c_idx >= len(row_cells):
+                            continue
+                        cell = row_cells[c_idx]
+                        if not isinstance(cell, dict):
+                            continue
+                        new_cell = dict(cell)
+                        new_cell["text"] = text
+                        row_cells = list(row_cells)
+                        row_cells[c_idx] = new_cell
+                        new_row = dict(row)
+                        new_row["cells"] = row_cells
+                        new_rows[r_idx] = new_row
 
-                new_table["rows"] = new_rows
-                doc_info["tables"][t_idx] = new_table
+                    new_table["rows"] = new_rows
+                    doc_info["tables"][t_idx] = new_table
 
-        all_results.append(doc_info)
+            all_results.append(doc_info)
 
     return all_results

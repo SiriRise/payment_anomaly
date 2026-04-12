@@ -53,16 +53,82 @@ def _names_match(h_val, qr_val, min_overlap=0.5):
     return overlap >= min_overlap
 
 
-def parse_number(text):
+def parse_number(text, col_num=None):
+    """
+    Парсит число из текста.
+    col_num: номер колонки.
+    - Столбец 3 (Тариф): всегда 4 знака после запятой.
+    - Столбец 5 (Объем/Площадь): всегда 5 знаков после запятой.
+    """
     if not text:
         return None
+
     try:
+        # 1. Базовая очистка
         cleaned = str(text).strip().replace(' ', '').replace(',', '.')
+
+        # Удаляем всё, кроме цифр, точек и минуса
         cleaned = re.sub(r'[^\d.\-]', '', cleaned)
+
         if not cleaned or cleaned == '-' or cleaned == '.':
             return None
-        return float(cleaned)
-    except:
+
+        is_negative = cleaned.startswith('-')
+        if is_negative:
+            cleaned = cleaned[1:]
+
+        # 2. 🛠 СПЕЦИАЛЬНЫЕ ПРАВИЛА ДЛЯ КОНКРЕТНЫХ СТОЛБЦОВ
+
+        # Определяем требуемое количество знаков после запятой
+        decimal_places = None
+        if col_num == 3:
+            decimal_places = 4
+        elif col_num == 5:
+            decimal_places = 5
+        elif col_num not in [1,2,3,4,5,6]:
+            decimal_places = 2
+
+        if decimal_places is not None:
+            if '.' in cleaned:
+                # --- ВАРИАНТ А: Точка уже есть ---
+                int_part, frac_part = cleaned.split('.', 1)
+
+                # Обрезаем или дополняем дробную часть до нужного количества знаков
+                if len(frac_part) < decimal_places:
+                    frac_part = frac_part.ljust(decimal_places, '0')
+                else:
+                    frac_part = frac_part[:decimal_places]
+
+                # Если целая часть пустая (например ".12345"), ставим 0
+                if not int_part:
+                    int_part = '0'
+
+                cleaned = f"{int_part}.{frac_part}"
+
+            else:
+                # --- ВАРИАНТ Б: Точки нет (OCR потерял точку) ---
+                # Мы знаем, что последние N цифр — это дробная часть.
+
+                if len(cleaned) <= decimal_places:
+                    # Если цифр меньше или равно N, значит целая часть 0.
+                    # Пример для 5 знаков: "2456" -> "0.02456"
+                    cleaned = "0." + cleaned.zfill(decimal_places)
+                else:
+                    # Пример для 5 знаков: "324408" -> int="3", frac="24408" -> "3.24408"
+                    int_part = cleaned[:-decimal_places]
+                    frac_part = cleaned[-decimal_places:]
+                    cleaned = f"{int_part}.{frac_part}"
+
+        # 3. 🛠 СТАРОЕ ПРАВИЛО ДЛЯ ВЕДУЩЕГО НУЛЯ (для остальных столбцов)
+        else:
+            if cleaned.startswith('0') and len(cleaned) > 1:
+                if cleaned[1].isdigit():
+                    cleaned = '0.' + cleaned[1:]
+
+        result = float(cleaned)
+        return -result if is_negative else result
+
+    except Exception:
         return None
 
 
@@ -70,9 +136,10 @@ def get_val(row_cells, col_num):
     for cell in row_cells:
         if cell.get('col_num') == col_num:
             txt = cell.get('text', '').strip()
+            print(txt)
             if not txt or txt == '-':
                 return None
-            return parse_number(txt)
+            return parse_number(txt, col_num=col_num)
     return None
 
 
@@ -113,8 +180,8 @@ def check_table_formulas(tables: list) -> dict:
             c8 = get_val(row_cells, 8)  # Пени/доп
             c9 = get_val(row_cells, 9)  # Льготы
             c10 = get_val(row_cells, 10)  # Итого
-            c11 = get_val(row_cells, 11)  # Пред. начислено
-            c12 = get_val(row_cells, 12)  # Пред. оплачено
+            c11 = get_val(row_cells, 11)  # Пред.начислено
+            c12 = get_val(row_cells, 12)  # Пред.оплачено
             c13 = get_val(row_cells, 13)  # Долг/Аванс
             c14 = get_val(row_cells, 14)  # Всего к оплате
 
@@ -127,6 +194,7 @@ def check_table_formulas(tables: list) -> dict:
                 row_errors = []
 
                 if c7 is not None and c3 is not None and c5 is not None:
+                    print(c3 , c5, c6)
                     calc = (c3 or 0) * (c5 or 0) * (c6 or 1)
                     if abs(calc - (c7 or 0)) > 0.50:
                         row_errors.append({
