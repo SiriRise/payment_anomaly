@@ -5,12 +5,9 @@ from pathlib import Path
 from pyzbar.pyzbar import decode
 
 
-# OUTPUT_IMAGES_DIR = Path(__file__).resolve().parents[1] / "output_images"
-# OUTPUT_IMAGES_DIR.mkdir(parents=True, exist_ok=True)
-
 KERNEL = np.ones((2, 2), np.uint8)
 
-def has_document_header(img_cv, page_num, qr_codes=None):
+def has_document_header(img_cv, qr_codes=None):
     h, w = img_cv.shape[:2]
     page_area = float(max(1, h * w))
     qr_codes = qr_codes or []
@@ -24,13 +21,10 @@ def has_document_header(img_cv, page_num, qr_codes=None):
 
     has_header = max_ratio >= 0.005
 
-    if has_header:
-        print(f"   ✅ Новый документ по QR (max_ratio={max_ratio:.4f})")
-    else:
-        print(f"   ⏭️  Продолжение документа (max_ratio={max_ratio:.4f})")
-
     return has_header, 0
-def find_qr_codes(img_cv, page_num,output_dir: Path):
+
+
+def find_qr_codes(img_cv):
 
     qr_codes = []
 
@@ -50,12 +44,11 @@ def find_qr_codes(img_cv, page_num,output_dir: Path):
             'w': int(w_rect / factor),
             'h': int(h_rect / factor)
         })
-        print(f"   🟩 НАЙДЕН: ")
+        print(f"НАЙДЕН QR")
     return qr_codes
 
 
-def find_tables(img_cv, page_num):
-    """Находит таблицы с адаптивными параметрами"""
+def find_tables(img_cv):
     gray = cv2.cvtColor(img_cv, cv2.COLOR_BGR2GRAY)
     _, binary = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
 
@@ -93,12 +86,10 @@ def find_tables(img_cv, page_num):
         min_height = img_cv.shape[0] * 0.01
         if w > min_width and h > min_height:
             tables.append((x, y, w, h))
-            print(f"   ✅ Таблица: {w}x{h}")
-        else:
-            print(f"   ❌ Пропущено: {w}x{h}")
+            print(f"Таблица: {w}x{h}")
 
     tables = sorted(tables, key=lambda k: k[1])
-    print(f"   📊 Найдено таблиц: {len(tables)}")
+    print(f"Найдено таблиц: {len(tables)}")
     return tables
 
 
@@ -173,7 +164,6 @@ def process_pdf(pdf_path: str, output_dir: Path, job_id: str):
     zoom = 420 / 72
     mat = fitz.Matrix(zoom, zoom)
 
-    #all_results = []
     current_doc_idx = 0
     last_doc_id = None
 
@@ -188,34 +178,21 @@ def process_pdf(pdf_path: str, output_dir: Path, job_id: str):
 
         cv2.imwrite(str(output_dir / f"page_{page_num}_original.jpg"), img_cv)
 
-        print("\n🔍 Поиск QR-кодов...")
-        qr_codes = find_qr_codes(img_cv, page_num, output_dir)
-        print(f"   🟩 Найдено QR-кодов: {len(qr_codes)}")
+        qr_codes = find_qr_codes(img_cv)
 
-        print("\n🔍 Поиск таблиц...")
-        tables = find_tables(img_cv, page_num)
+        tables = find_tables(img_cv)
 
-        print("\n🔍 Проверка заголовка документа...")
-        has_header, _ = has_document_header(img_cv, page_num, qr_codes=qr_codes)
-
-        if has_header:
-            current_doc_idx += 1
-            print(f"   🆕 Новый документ #{current_doc_idx}")
-        else:
-            print(f"   ➡️  Продолжение документа #{current_doc_idx}")
+        has_header, _ = has_document_header(img_cv, qr_codes=qr_codes)
 
         header_y = 0
-        content_y = 0
 
         if has_header and tables:
+            current_doc_idx += 1
             content_y = tables[0][1]
-            print(f"   📋 Шапка: y=0 до y={content_y} (верх первой таблицы)")
-        elif has_header and not tables:
-            content_y = int(img_cv.shape[0] * 0.4)  # Нет таблиц - шапка ~40%
-            print(f"   📋 Шапка: y=0 до y={content_y} (таблиц не найдено)")
+            print(f"Новый документ {current_doc_idx}")
         else:
-            content_y = 0  # Продолжение - шапки нет
-            print(f"   ➡️  Продолжение документа (без шапки)")
+            content_y = 0
+            print(f"Продолжение документа {current_doc_idx}")
 
         page_results = {
             'page': page_num,
@@ -230,16 +207,8 @@ def process_pdf(pdf_path: str, output_dir: Path, job_id: str):
 
         }
 
-        debug_img = img_cv.copy()
-
-        if has_header:
-            cv2.line(debug_img, (0, content_y), (img_cv.shape[1], content_y), (0, 0, 255), 2)
-            cv2.putText(debug_img, f"DOC #{current_doc_idx} HEADER", (10, content_y - 10),
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 255), 2)
-
         for table_idx, (x, y, w, h) in enumerate(tables, 1):
-            print(f"\n{'─' * 60}")
-            print(f"📊 ТАБЛИЦА {table_idx}")
+            print(f"ТАБЛИЦА {table_idx}")
             table_img = img_cv[y:y + h, x:x + w]
             cells = find_cells_in_table(table_img)
             print(f"   Найдено ячеек: {len(cells)}")
@@ -274,11 +243,8 @@ def process_pdf(pdf_path: str, output_dir: Path, job_id: str):
 
             page_results['tables'].append(table_result)
 
-        # all_results.append(page_results)
-
         yield page_results
 
-
     doc.close()
-    #return all_results
+
 

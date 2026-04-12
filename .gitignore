@@ -5,7 +5,6 @@
 /reports/
 /uploads/
 /app/__pycache__/
-
 *.pyc
-
 /app/__pycache__/
+/app/app.log

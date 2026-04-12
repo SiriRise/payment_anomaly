@@ -11,7 +11,7 @@ try:
     nlp = spacy.load("ru_core_news_sm", disable=["parser", "ner", "lemmatizer"])
 except Exception as e:
     raise RuntimeError(
-        "Модель ru_core_news_sm не найдена. Установи: python -m spacy download ru_core_news_sm"
+        "Модель ru_core_news_sm не найдена. Установка: python -m spacy download ru_core_news_sm"
     ) from e
 
 
@@ -185,7 +185,7 @@ def create_requisites_matcher() -> Matcher:
 
     owner_variants = [
         "наниматель", "нанимателя", "нанимателю", "нанимателем", "наниматели", "нанимателей", "собственника/нанимателя",
-        "нанимателя/собственника"  # варианты со слешем
+        "нанимателя/собственника"
     ]
     matcher.add(
         "OWNER_TAG",
@@ -293,8 +293,8 @@ def _table_record(table: dict, page: int, doc_idx: int, matcher: Matcher) -> dic
             "col_num": cell.get("col_num", 0),
             "text": ct,
             "coords": {
-                "x": cell.get("abs_x", 0),  # Маппим abs_x -> x
-                "y": cell.get("abs_y", 0),  # Маппим abs_y -> y
+                "x": cell.get("abs_x", 0),
+                "y": cell.get("abs_y", 0),
                 "w": cell.get("w", 0),
                 "h": cell.get("h", 0)
             }

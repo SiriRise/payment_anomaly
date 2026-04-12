@@ -28,10 +28,9 @@ def get_easyocr_reader(*, use_gpu: bool | None = None) -> Any:
         return _EASYOCR_READERS[key]
 
     reader = easyocr.Reader(languages, gpu=bool(use_gpu),
-                            model_storage_directory=model_dir)  # user_network_directory="user_network",recog_network='custom_example',
+                            model_storage_directory=model_dir)
     _EASYOCR_READERS[key] = reader
     return reader
-
 
 def extract_header_text(img_cv: np.ndarray, doc_info: dict[str, Any], *, reader: Any) -> dict[str, Any]:
     if not doc_info.get("is_new_doc", False):
@@ -45,10 +44,9 @@ def extract_header_text(img_cv: np.ndarray, doc_info: dict[str, Any], *, reader:
     header_crop = img_cv[header_y:content_y, :]
     if header_crop.size == 0:
         return {}
-    result = reader.readtext(header_crop, detail=0, min_size=1)
+    result = reader.readtext(header_crop, detail=0, min_size=1,mag_ratio = 0.8)
 
     text = " ".join(result) if result else ""
-    print(text)
     return {"full_text": text.strip()}
 
 
@@ -94,7 +92,6 @@ def extract_cell_text(img_cv: np.ndarray, abs_x: int, abs_y: int, w: int, h: int
         return ""
 
     result = reader.readtext(cell_img, detail=0, min_size=2)
-
     text = " ".join(result) if result else ""
 
     return text.strip()
@@ -117,21 +114,7 @@ def enrich_structures_with_ocr(structures: list[dict[str, Any]], images_folder: 
         if not img_path.exists():
             continue
 
-        # img_cv = cv2.imread(str(img_path))
-        #
-        # img_cv = cv2.cvtColor(img_cv, cv2.COLOR_BGR2GRAY)
         img_cv = cv2.imread(str(img_path), cv2.IMREAD_GRAYSCALE)
-
-        # _, img_cv = cv2.threshold(img_cv, 16, 255, cv2.THRESH_BINARY)
-        # k_size = max(1, 2 * (0 // 2) + 1)
-        # kernel = np.ones((k_size, k_size), np.uint8)
-        # eroded_img = cv2.erode(img_cv, kernel, iterations=1)
-        # display = cv2.cvtColor(eroded_img, cv2.COLOR_GRAY2BGR)
-        #
-        # img_cv = display
-        #
-        # cv2.imwrite(str(images_folder / f"page_{page_num}_TEST.jpg"), img_cv)
-        #
 
         if img_cv is None:
             continue
