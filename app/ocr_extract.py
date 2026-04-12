@@ -8,11 +8,6 @@ import numpy as np
 import easyocr
 from pyzbar.pyzbar import decode as pyzbar_decode
 
-import pytesseract
-from PIL import Image
-pytesseract.pytesseract.tesseract_cmd = r'C:\Program Files\Tesseract-OCR\tesseract.exe'
-
-
 
 _EASYOCR_READERS: dict[tuple[bool, str, tuple[str, ...]], Any] = {}
 KERNEL = np.ones((2, 2), np.uint8)
