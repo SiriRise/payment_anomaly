@@ -52,15 +52,45 @@ def _names_match(h_val, qr_val, min_overlap=0.5):
     return overlap >= min_overlap
 
 
-def parse_number(text, col_num=None):
-
+def parse_number(text, col_num=None,max_col = None):
+    print(f"До очистки: '{text}'")
     if not text:
         return None
 
     try:
-        cleaned = str(text).strip().replace(' ', '').replace(',', '.')
+        # cleaned = str(text).strip().replace(' ', '').replace(',', '.')
+        #
+        # cleaned = re.sub(r'[^\d.\-]', '', cleaned)
+        cleaned = str(text).strip()
 
+        if ' ' in cleaned:
+            parts = cleaned.split()
+            if len(parts) >= 2:
+                # Проверяем, что первая часть - это индекс (целое число)
+                first_part = parts[0].strip()
+                last_part = parts[-1].strip()
+
+                # Если первая часть - целое число (индекс), а последняя содержит точку/запятую
+                # ИЛИ в исходной строке нет запятой перед пробелом
+                if first_part.isdigit() and ('.' in last_part or ',' in last_part):
+                    cleaned = last_part
+                    print(f"После извлечения последней части (индекс + значение): '{cleaned}'")
+                else:
+                    # Иначе оставляем как есть (это одно число с пробелом внутри)
+                    print("Пробел внутри числа, не извлекаем")
+
+            # ТЕПЕРЬ заменяем запятую на точку и удаляем пробелы
+        cleaned = cleaned.replace(',', '.')
+        cleaned = cleaned.replace(' ', '')
+
+        # Удаляем всё, кроме цифр, точки и минуса
         cleaned = re.sub(r'[^\d.\-]', '', cleaned)
+
+
+        print(f"После очистки: '{cleaned}'")
+
+
+
 
         if not cleaned or cleaned == '-' or cleaned == '.':
             return None
@@ -70,12 +100,18 @@ def parse_number(text, col_num=None):
             cleaned = cleaned[1:]
 
         decimal_places = None
-        if col_num == 3:
-            decimal_places = 4
-        elif col_num == 5:
-            decimal_places = 5
-        elif col_num not in [1,2,3,4,5,6]:
-            decimal_places = 2
+        if max_col in [15,10]:
+            if col_num == 3:
+                decimal_places = 4
+            elif col_num == 5:
+                decimal_places = 5
+            elif col_num not in [1,2,3,4,5,6]:
+                decimal_places = 2
+        elif max_col == 12:
+            if col_num == 3 or col_num == 11 or col_num == 12:
+                decimal_places = 6
+            else:
+                decimal_places = 3
 
         if decimal_places is not None:
             if '.' in cleaned:
@@ -107,6 +143,7 @@ def parse_number(text, col_num=None):
                     cleaned = '0.' + cleaned[1:]
 
         result = float(cleaned)
+        print(result)
         return -result if is_negative else result
 
     except Exception:
@@ -150,22 +187,67 @@ def check_table_formulas(tables: list) -> dict:
 
         for r_num, row_cells in sorted(rows.items()):
 
-            c1 = get_val(row_cells, 1)
-            c2 = get_val(row_cells, 2)
-            c3 = get_val(row_cells, 3)
-            c4 = get_val(row_cells, 4)
-            c5 = get_val(row_cells, 5)
-            c6 = get_val(row_cells, 6)
-            c7 = get_val(row_cells, 7)
-            c8 = get_val(row_cells, 8)
-            c9 = get_val(row_cells, 9)
-            c10 = get_val(row_cells, 10)
-            c11 = get_val(row_cells, 11)
-            c12 = get_val(row_cells, 12)
-            c13 = get_val(row_cells, 13)
-            c14 = get_val(row_cells, 14)
+            # c1 = get_val(row_cells, 1)
+            # c2 = get_val(row_cells, 2)
+            # c3 = get_val(row_cells, 3)
+            # c4 = get_val(row_cells, 4)
+            # c5 = get_val(row_cells, 5)
+            # c6 = get_val(row_cells, 6)
+            # c7 = get_val(row_cells, 7)
+            # c8 = get_val(row_cells, 8)
+            # c9 = get_val(row_cells, 9)
+            # c10 = get_val(row_cells, 10)
+            # c11 = get_val(row_cells, 11)
+            # c12 = get_val(row_cells, 12)
+            # c13 = get_val(row_cells, 13)
+            # c14 = get_val(row_cells, 14)
+            #
+            # max_col = max((c.get('col_num', 0) for c in row_cells), default=0)
 
-            max_col = max((c.get('col_num', 0) for c in row_cells), default=0)
+            # row_values = {}
+            # max_col = 0
+            # for cell in row_cells:
+            #     col = cell.get('col_num', 0)
+            #     if col > max_col:
+            #         max_col = col
+            #     if col not in row_values and 1 <= col <= 14:
+            #         txt = cell.get('text', '').strip()
+            #         if txt and txt != '-':
+            #             val = parse_number(txt, col_num=col,max_col=max_col)
+            #             if val is not None:
+            #                 row_values[col] = val
+
+            max_col = 0
+            for cell in row_cells:
+                col = cell.get('col_num', 0)
+                if col > max_col:
+                    max_col = col
+
+            # Теперь парсим все ячейки, зная настоящий max_col
+            row_values = {}
+            for cell in row_cells:
+                col = cell.get('col_num', 0)
+                if col not in row_values and 1 <= col <= 14:
+                    txt = cell.get('text', '').strip()
+                    if txt and txt != '-':
+                        val = parse_number(txt, col_num=col, max_col=max_col)
+                        if val is not None:
+                            row_values[col] = val
+
+            c1  = row_values.get(1)
+            c2  = row_values.get(2)
+            c3  = row_values.get(3)
+            c4  = row_values.get(4)
+            c5  = row_values.get(5)
+            c6  = row_values.get(6)
+            c7  = row_values.get(7)
+            c8  = row_values.get(8)
+            c9  = row_values.get(9)
+            c10 = row_values.get(10)
+            c11 = row_values.get(11)
+            c12 = row_values.get(12)
+            c13 = row_values.get(13)
+            c14 = row_values.get(14)
 
             if max_col == 15:
 
@@ -393,10 +475,12 @@ def find_best_table_match(tables: list, qr: dict):
 
 
 def validate_qr_vs_tables(data):
-
+    print("[DEBUG] Запуск validate_qr_vs_tables...")
     tables = data['ner'].get('tables', [])
     qr_codes = data['ner'].get('qr_codes', [])
     headers = data['ner'].get('headers', [])
+
+    print(f"[DEBUG] Найдено: таблиц={len(tables)}, QR={len(qr_codes)}, шапок={len(headers)}")
 
     if not qr_codes or not tables:
         return [], {"matched": 0, "mismatches": 0, "no_match": 0}
@@ -417,6 +501,7 @@ def validate_qr_vs_tables(data):
     stats = {"matched": 0, "mismatches": 0, "no_match": 0, "header_missing_fields": 0, "header_vs_qr_mismatch": 0}
 
     required_header_fields = ["address", "owner", "area", "sum_owner", "ls_account"]
+
     for header in headers:
         doc_idx = header.get("doc_idx")
         page = header.get("page")
@@ -454,12 +539,14 @@ def validate_qr_vs_tables(data):
             h_owner = _normalize_val(h_ent.get("owner"))
 
             qr_address = _normalize_val(qr.get("payerAddress"))
+            print(qr_address)
             qr_owner_parts = [
                 _normalize_val(qr.get('lastName')),
                 _normalize_val(qr.get('firstName')),
                 _normalize_val(qr.get('middleName'))
             ]
             qr_owner = " ".join(filter(None, qr_owner_parts)).strip() or None
+            print(qr_owner)
 
             if h_address and qr_address:
                 if _normalize_for_compare(h_address) != _normalize_for_compare(qr_address):
@@ -471,6 +558,7 @@ def validate_qr_vs_tables(data):
                     stats["header_vs_qr_mismatch"] += 1
 
             elif bool(h_address) != bool(qr_address):
+                print("нет адресса в шапке")
                 discrepancies.append({
                     "qr_idx": qr_idx, "doc_idx": doc_idx, "page": page,
                     "type": "Адрес найден только в одном источнике",
@@ -480,6 +568,7 @@ def validate_qr_vs_tables(data):
 
             if h_owner and qr_owner:
                 if not _names_match(h_owner, qr_owner):
+                    print("нет владельца")
                     discrepancies.append({
                         "qr_idx": qr_idx, "doc_idx": doc_idx, "page": page,
                         "type": "Несовпадение ФИО владельца (Шапка vs QR)",
@@ -488,6 +577,7 @@ def validate_qr_vs_tables(data):
                     stats["header_vs_qr_mismatch"] += 1
 
             elif bool(h_owner) != bool(qr_owner):
+                print("нет владельца в шапке")
                 discrepancies.append({
                     "qr_idx": qr_idx, "doc_idx": doc_idx, "page": page,
                     "type": "ФИО владельца найдено только в одном источнике",

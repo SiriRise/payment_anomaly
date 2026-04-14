@@ -251,7 +251,6 @@ def _build_validation_view(
     result_pages = [pages[k] for k in sorted(pages.keys())]
     return {"pages": result_pages}
 
-
 def _stream_pipeline(pdf_path: str, job_id: str, use_gpu: bool, report_filename: str):
     job_img_dir = _get_job_images_dir(job_id)
     current_doc_header: dict = {}
@@ -297,6 +296,15 @@ def _stream_pipeline(pdf_path: str, job_id: str, use_gpu: bool, report_filename:
             if not ner_page:
                 continue
 
+            found_headers = ner_page.get("headers", [])
+            if found_headers:
+                # Берем последнюю найденную шапку (или первую, зависит от логики документа)
+                # Обычно шапка одна на документ, так что перезаписываем
+                current_doc_header = found_headers[0]
+                print(
+                    f"[DEBUG] Обновлена шапка для doc_idx={page_enriched.get('doc_idx')}: {current_doc_header.get('extracted_entities', {}).keys()}")
+
+
             yield json.dumps({
                 "type": "status",
                 "page": page_num,
@@ -309,6 +317,7 @@ def _stream_pipeline(pdf_path: str, job_id: str, use_gpu: bool, report_filename:
                 "qr_codes": ner_page.get("qr_codes", []),
                 "headers": [current_doc_header] if current_doc_header else []
             }
+
             discrepancies, stats = validate_qr_vs_tables({"ner": page_ner_for_validation})
             formula_result = check_table_formulas(ner_page.get("tables", []))
 

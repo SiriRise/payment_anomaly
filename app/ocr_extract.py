@@ -47,6 +47,7 @@ def extract_header_text(img_cv: np.ndarray, doc_info: dict[str, Any], *, reader:
     result = reader.readtext(header_crop, detail=0, min_size=1,mag_ratio = 0.8)
 
     text = " ".join(result) if result else ""
+    print(text+"\n")
     return {"full_text": text.strip()}
 
 
@@ -80,21 +81,71 @@ def decode_qr_code(img_cv: np.ndarray, qr_info: dict[str, Any]) -> tuple[str | N
         return None, None
 
 
+# def extract_cell_text(img_cv: np.ndarray, abs_x: int, abs_y: int, w: int, h: int, *, reader: Any) -> str:
+#     y1 = max(0, abs_y)
+#     y2 = min(img_cv.shape[0], abs_y + h)
+#     x1 = max(0, abs_x)
+#     x2 = min(img_cv.shape[1], abs_x + w)
+#     if y1 >= y2 or x1 >= x2:
+#         return ""
+#     cell_img = img_cv[y1:y2, x1:x2]
+#     if cell_img.size == 0:
+#         return ""
+#
+#     # result = reader.readtext(cell_img, detail=0, min_size=2)
+#     # text = " ".join(result) if result else ""
+#     result = reader.recognize(cell_img, detail=0, batch_size=1)
+#     text = result[0] if result else ""
+#     text.replace('"','')
+#
+#     print(text+"\n")
+#     return text.strip()
+
+
 def extract_cell_text(img_cv: np.ndarray, abs_x: int, abs_y: int, w: int, h: int, *, reader: Any) -> str:
+    # 1. Обрезаем по границам изображения
     y1 = max(0, abs_y)
     y2 = min(img_cv.shape[0], abs_y + h)
     x1 = max(0, abs_x)
     x2 = min(img_cv.shape[1], abs_x + w)
+
     if y1 >= y2 or x1 >= x2:
         return ""
+
     cell_img = img_cv[y1:y2, x1:x2]
     if cell_img.size == 0:
         return ""
 
-    result = reader.readtext(cell_img, detail=0, min_size=2)
-    text = " ".join(result) if result else ""
+    # 2. Пороги для переключения логики (в пикселях)
+    # Настройте под DPI ваших сканов. Для 300 DPI обычно ок:
+    WIDTH_THRESHOLD = 250  # Если шире → возможна многострочность/табличная вёрстка внутри ячейки
+    HEIGHT_THRESHOLD = 40  # Если выше → может быть несколько строк текста
 
-    return text.strip()
+    # 3. Выбор метода
+    if w > WIDTH_THRESHOLD and h > HEIGHT_THRESHOLD:
+        # Широкая + высокая → readtext найдёт строки, разберёт layout
+        result = reader.readtext(cell_img, detail=0, min_size=2)
+        text = " ".join(result)
+
+    else:
+        # Узкая/низкая (обычно число или одно слово) → recognize быстрее и точнее
+        # ⚠️ ВАЖНО: recognize принимает СПИСОК изображений, а не один массив
+        result = reader.recognize(cell_img, detail=0)
+        text = result[0] if result else ""
+        #print(f"{text}\n")
+
+    # 4. Исправление багов исходного кода
+    # text = text.replace('"', '')  # строки неизменяемы, нужно присваивание
+    text = text.strip()  # убираем лишние пробелы/переносы по краям
+
+      # Для отладки. В продакшене лучше убрать или логировать
+    return text
+
+
+
+
+
+
 
 
 def enrich_structures_with_ocr(structures: list[dict[str, Any]], images_folder: str | Path = "output_images",

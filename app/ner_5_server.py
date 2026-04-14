@@ -102,7 +102,7 @@ def create_requisites_matcher() -> Matcher:
 
     rs_variants = [
         "р/с", "р с", "p/c", "plc", "p c", "plc", "pc", "рc:", "рc", "c", "c:", "pic", "pic:", "pIс:", "pic", "рic",
-        "piс",
+        "piс","pc",
         "рiс", "р/сч", "с:", "p с", "p с:", "с", "р/сч", "p/cч", "р/cч", "p/сч", "р/сч",
 
     ]
@@ -323,21 +323,25 @@ def ner_from_pages(pages: list[dict]) -> dict[str, Any]:
         p = item["page"]
         di = item.get("doc_idx", 1)
         h = (item.get("header") or {}).get("full_text") or ""
+        # print(h)
+
         if str(h).strip():
             ent = extract_entities_from_text(h, matcher)
-            if ent:
-                hdrs.append(
-                    {
-                        "page": p,
-                        "doc_idx": di,
-                        "is_new_doc": item.get("is_new_doc", False),
-                        "extracted_entities": {
-                            **ent,
+            print("----------", ent)
+            #if ent:
+            print("ЕСТЬ")
+            hdrs.append(
+                {
+                    "page": p,
+                    "doc_idx": di,
+                    "is_new_doc": item.get("is_new_doc", False),
+                    "extracted_entities": {
+                        **ent,
 
-                        },
-                    }
-                )
-
+                    },
+                }
+            )
+        # print(hdrs)
         for qi, qr in enumerate(item.get("qr_codes") or []):
             q = qr.get("data")
             if not q:
