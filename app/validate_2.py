@@ -160,14 +160,16 @@ def get_val(row_cells, col_num):
     return None
 
 
-def check_table_formulas(tables: list) -> dict:
-    errors = []
-    stats = {
-        "tables_checked": 0,
-        "rows_checked": 0,
-        "errors_count": 0
-    }
-    sumITOG = 0
+def check_table_formulas(tables: list, doc_context: dict = None) -> dict:
+    if doc_context is None:
+        doc_context = {
+            "sumITOG": 0.0,
+            "pending_totals": [],  # сюда складываем строки "Итого" для финальной проверки
+            "errors": [],
+            "stats": {"tables_checked": 0, "rows_checked": 0, "errors_count": 0}
+        }
+
+
     for table in tables:
         page_num = table.get('page', '?')
         table_idx = table.get('table_idx', '?')
@@ -175,6 +177,7 @@ def check_table_formulas(tables: list) -> dict:
 
         if not cells:
             continue
+
         rows = {}
         for cell in cells:
             r = cell.get('row_num')
@@ -184,39 +187,9 @@ def check_table_formulas(tables: list) -> dict:
         if not rows:
             continue
 
-        stats["tables_checked"] += 1
 
         for r_num, row_cells in sorted(rows.items()):
 
-            # c1 = get_val(row_cells, 1)
-            # c2 = get_val(row_cells, 2)
-            # c3 = get_val(row_cells, 3)
-            # c4 = get_val(row_cells, 4)
-            # c5 = get_val(row_cells, 5)
-            # c6 = get_val(row_cells, 6)
-            # c7 = get_val(row_cells, 7)
-            # c8 = get_val(row_cells, 8)
-            # c9 = get_val(row_cells, 9)
-            # c10 = get_val(row_cells, 10)
-            # c11 = get_val(row_cells, 11)
-            # c12 = get_val(row_cells, 12)
-            # c13 = get_val(row_cells, 13)
-            # c14 = get_val(row_cells, 14)
-            #
-            # max_col = max((c.get('col_num', 0) for c in row_cells), default=0)
-
-            # row_values = {}
-            # max_col = 0
-            # for cell in row_cells:
-            #     col = cell.get('col_num', 0)
-            #     if col > max_col:
-            #         max_col = col
-            #     if col not in row_values and 1 <= col <= 14:
-            #         txt = cell.get('text', '').strip()
-            #         if txt and txt != '-':
-            #             val = parse_number(txt, col_num=col,max_col=max_col)
-            #             if val is not None:
-            #                 row_values[col] = val
 
             max_col = 0
             for cell in row_cells:
@@ -252,6 +225,31 @@ def check_table_formulas(tables: list) -> dict:
             c12 = row_values.get(12)
             c13 = row_values.get(13)
             c14 = row_values.get(14)
+
+            row_errors = []
+
+            c1_str = c1.lower() if isinstance(c1, str) else ""
+
+            if "всего:" in c1_str:
+                # 👉 Это ФИНАЛЬНЫЙ итог документа.
+                target_val = c14 if c14 is not None else (c9 if c9 is not None else c3)
+                doc_context["pending_totals"].append({
+                    "page": page_num, "table_idx": table_idx, "row": r_num,
+                    "target_val": target_val,
+                    "values": {"C1": c1, "C2": c2, "C3": c3, "C4": c4, "C5": c5, "C6": c6, "C7": c7,
+                               "C8": c8, "C9": c9, "C10": c10, "C11": c11, "C12": c12, "C13": c13, "C14": c14}
+                })
+                continue
+
+            if c1_str and (c1_str == "итого:" or "сумма к оплате" in c1_str):
+                # 👉 Это промежуточные итоги. ИМЕННО ИХ НАКАПЛИВАЕМ.
+                if c9 is not None:
+                    doc_context["sumITOG"] += c9
+                elif c3 is not None:
+                    doc_context["sumITOG"] += c3
+
+
+
 
 
 
@@ -312,8 +310,8 @@ def check_table_formulas(tables: list) -> dict:
                             })
 
                 if row_errors:
-                    stats["errors_count"] += len(row_errors)
-                    errors.append({
+                    doc_context["stats"]["errors_count"] += len(row_errors)
+                    doc_context["errors"].append({
                         "table_idx": table_idx,
                         "page": page_num,
                         "row": r_num,
@@ -324,7 +322,7 @@ def check_table_formulas(tables: list) -> dict:
                         }
                     })
                 else:
-                    stats["rows_checked"] += 1
+                    doc_context["stats"]["rows_checked"] += 1
 
             if max_col == 10:
                 print(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10)
@@ -352,21 +350,22 @@ def check_table_formulas(tables: list) -> dict:
                         })
 
                 if c5 is not None and c9 is not None and c8 is not None:
-                    if c8 < 0:
-                        calc = (c5 or 0) + 0
-                    else:
-                        calc = (c5 or 0) + (c8 or 0)
-                    if abs(calc - c9) > 0.50:
-                        row_errors.append({
-                            "formula": "C9 = C5 + C8",
-                            "expected": calc,
-                            "actual": c9,
-                            "diff": abs(calc - c9)
-                        })
+                    if c1.lower() != "всего:":
+                        if c8 < 0:
+                            calc = (c5 or 0) + 0
+                        else:
+                            calc = (c5 or 0) + (c8 or 0)
+                        if abs(calc - c9) > 0.50:
+                            row_errors.append({
+                                "formula": "C9 = C5 + C8",
+                                "expected": calc,
+                                "actual": c9,
+                                "diff": abs(calc - c9)
+                            })
 
                 if row_errors:
-                    stats["errors_count"] += len(row_errors)
-                    errors.append({
+                    doc_context["stats"]["errors_count"] += len(row_errors)
+                    doc_context["errors"].append({
                         "table_idx": table_idx,
                         "page": page_num,
                         "row": r_num,
@@ -378,7 +377,7 @@ def check_table_formulas(tables: list) -> dict:
                         }
                     })
                 else:
-                    stats["rows_checked"] += 1
+                    doc_context["stats"]["rows_checked"] += 1
 
             if max_col == 12:
 
@@ -416,9 +415,10 @@ def check_table_formulas(tables: list) -> dict:
                             "diff": abs(calc - c12)
                         })
 
+
                 if row_errors:
-                    stats["errors_count"] += len(row_errors)
-                    errors.append({
+                    doc_context["stats"]["errors_count"] += len(row_errors)
+                    doc_context["errors"].append({
                         "table_idx": table_idx,
                         "page": page_num,
                         "row": r_num,
@@ -430,16 +430,45 @@ def check_table_formulas(tables: list) -> dict:
                         }
                     })
                 else:
-                    stats["rows_checked"] += 1
+                    doc_context["stats"]["rows_checked"] += 1
+    print(
+        f"[CTX] doc_idx={tables[0].get('doc_idx') if tables else '?'} | sumITOG={doc_context['sumITOG']:.2f} | pending={len(doc_context['pending_totals'])}")
+    return doc_context
 
-            if c1.lower() == "итого:":
-                print(c1.lower())
-                sumITOG += c9
-            if 'сумма к оплате (c учетом ндс)' in c1.lower():
-                sumITOG += c3
 
-    print(f'{sumITOG:#^30}')
-    return {"errors": errors, "stats": stats}
+def finalize_formula_validation(doc_context: dict) -> list:
+    total_sum = doc_context["sumITOG"]
+    print(f"[FINALIZE] sumITOG={doc_context['sumITOG']:.2f} | checking {len(doc_context['pending_totals'])} pending totals")
+    late_errors = []
+
+    for item in doc_context["pending_totals"]:
+        target_val = item.get("target_val")
+
+        if target_val is not None and abs(total_sum - target_val) > 0.50:
+            err = {
+                "table_idx": item["table_idx"],
+                "page": item["page"],
+                "row": item["row"],
+                "errors": [{
+                    "formula": f"Итого ≠ Сумма по всем страницам ({total_sum:.2f})",
+                    "expected": total_sum,
+                    "actual": target_val,
+                    "diff": abs(total_sum - target_val)
+                }],
+                "values": item["values"]
+            }
+            doc_context["errors"].append(err)
+            doc_context["stats"]["errors_count"] += 1
+            late_errors.append(err)
+
+    doc_context["pending_totals"] = []
+    return late_errors
+
+
+
+
+
+
 
 
 def get_entities_from_table(table: dict) -> dict:

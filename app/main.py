@@ -5,6 +5,7 @@ import sys
 import uuid
 import json
 import time
+from collections import defaultdict
 from contextlib import asynccontextmanager
 from functools import partial
 from pathlib import Path
@@ -17,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from ocr_extract import enrich_structures_with_ocr, get_easyocr_reader
-from validate_2 import validate_qr_vs_tables, save_report_to_docx, check_table_formulas
+from validate_2 import validate_qr_vs_tables, save_report_to_docx, check_table_formulas, finalize_formula_validation
 from search_structure import process_pdf
 
 SERVICE_ROOT = Path(__file__).resolve().parents[1]  # pdf_markup_service/
@@ -243,6 +244,7 @@ def _build_validation_view(
                 })
         msg = "; ".join(
             f"{x.get('formula')}: ожид. {x.get('expected'):.2f}, факт {x.get('actual'):.2f}"
+
             for x in err.get("errors", []) or [] if x is not None
         )
         p["messages"].append(
@@ -255,11 +257,14 @@ def _stream_pipeline(pdf_path: str, job_id: str, use_gpu: bool, report_filename:
     job_img_dir = _get_job_images_dir(job_id)
     current_doc_header: dict = {}
 
-    doc_buffer = {}
+    doc_contexts = {}
+    tables_cache = defaultdict(list)
+    current_doc_idx = None
     try:
         for page_data in _run_search(pdf_path, job_img_dir, job_id):
             is_new = page_data.get("is_new_doc", False)
             page_num = page_data.get("page")
+            doc_idx = page_data.get("doc_idx", 0)
             yield json.dumps({
                 "type": "status",
                 "page": page_num,
@@ -282,7 +287,7 @@ def _stream_pipeline(pdf_path: str, job_id: str, use_gpu: bool, report_filename:
             if is_new:
                 h = page_enriched.get("header") or {}
                 if h:
-                    current_header = h.copy()
+                    current_doc_header = h.copy()
             else:
                 page_enriched["header"] = current_doc_header.copy()
 
@@ -320,16 +325,69 @@ def _stream_pipeline(pdf_path: str, job_id: str, use_gpu: bool, report_filename:
             }
 
             discrepancies, stats = validate_qr_vs_tables({"ner": page_ner_for_validation})
-            formula_result = check_table_formulas(ner_page.get("tables", []))
+
+            if doc_idx not in doc_contexts:
+                doc_contexts[doc_idx] = {
+                    "sumITOG": 0.0,
+                    "pending_totals": [],
+                    "errors": [],
+                    "stats": {"tables_checked": 0, "rows_checked": 0, "errors_count": 0}
+                }
+
+            tables_cache[doc_idx].extend(ner_page.get("tables", []))
+
+            ctx = doc_contexts.get(doc_idx)
+            formula_ctx = check_table_formulas(ner_page.get("tables", []), doc_contexts[doc_idx])
+            if formula_ctx is not doc_contexts[doc_idx]:
+                doc_contexts[doc_idx] = formula_ctx
 
             view = _build_validation_view(
-                ner_page, discrepancies, formula_result, job_id=job_id, image_version=report_filename
+                ner_page, discrepancies, formula_ctx, job_id=job_id, image_version=report_filename
             )
             page_payload = (view["pages"] or [{}])[0]
             page_payload["page"] = page_enriched.get("page")
             page_payload["image_url"] = f"/output-images/{job_id}/page_{page_enriched.get('page')}_original.jpg"
 
             yield json.dumps({"type": "page", "data": page_payload}) + "\n"
+
+            if is_new and current_doc_idx is not None and current_doc_idx != doc_idx:
+                prev_ctx = doc_contexts.get(current_doc_idx)
+                if prev_ctx:
+                    late_errors = finalize_formula_validation(prev_ctx)
+                    if late_errors:
+                        doc_tables = tables_cache.get(current_doc_idx, [])
+                        for t in doc_tables:
+                            t['doc_idx'] = current_doc_idx
+                        late_view = _build_validation_view(
+                            ner_data={"tables": doc_tables},
+                            discrepancies=[],
+                            formula_result={"errors": late_errors, "stats": {}},
+                            job_id=job_id,
+                            image_version=report_filename
+                        )
+                        yield json.dumps({"type": "formula_errors", "data": late_view}) + "\n"
+
+            current_doc_idx = doc_idx
+
+        # 🔹 ФИНАЛИЗАЦИЯ ВСЕХ ОСТАВШИХСЯ ДОКУМЕНТОВ (не только последнего)
+        for doc_idx, ctx in doc_contexts.items():
+            if ctx and ctx.get("pending_totals"):
+                late_errors = finalize_formula_validation(ctx)
+                if late_errors:
+                    doc_tables = tables_cache.get(current_doc_idx, [])
+
+                    for t in doc_tables:
+                        t['doc_idx'] = doc_idx
+
+                    late_view = _build_validation_view(
+                        ner_data={"tables": doc_tables},
+                        discrepancies=[],
+                        formula_result={"errors": late_errors, "stats": {}},
+                        job_id=job_id,
+                        image_version=report_filename
+                    )
+                    yield json.dumps({"type": "formula_errors", "data": late_view}) + "\n"
+
 
         yield json.dumps({"type": "complete", "message": "Все страницы обработаны"}) + "\n"
 

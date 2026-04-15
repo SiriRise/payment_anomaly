@@ -196,6 +196,36 @@
 
               renderPage(p.page);
             }
+
+
+                        else if (msg.type === 'formula_errors') {
+              // msg.data приходит как { "pages": [ {...}, {...} ] }
+              const pagesArray = msg.data?.pages || []; 
+              
+              pagesArray.forEach(p => {
+                const page = pageMap[String(p.page)];
+                if (page) {
+                  // 1. Добавляем новые рамки (highlights)
+                  if (p.highlights && p.highlights.length > 0) {
+                    page.highlights.push(...p.highlights);
+                  }
+                  
+                  // 2. Добавляем новые сообщения об ошибках
+                  if (p.messages && p.messages.length > 0) {
+                    page.messages.push(...p.messages);
+                  }
+
+                  // 3. Если пользователь сейчас смотрит эту страницу — перерисовываем
+                  if (pageSelect.value == p.page) {
+                    renderPage(p.page);
+                  }
+                }
+              });
+            }
+
+
+
+
             else if (msg.type === 'complete') {
               setStatus("🎉 Все страницы обработаны! Отчет готов.", "success", "🏆");
               btn.disabled = false;
@@ -210,6 +240,12 @@
               alert('Ошибка: ' + msg.msg);
               break;
             }
+
+
+
+
+
+
           }
         }
       } catch (e) {

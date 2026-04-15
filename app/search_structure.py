@@ -19,7 +19,7 @@ def has_document_header(img_cv, qr_codes=None):
         qr_area = qw * qh
         max_ratio = max(max_ratio, qr_area / page_area)
 
-    has_header = max_ratio >= 0.005
+    has_header = max_ratio >= 0.015
     print("МАКС РАТАТИО",max_ratio)
 
     return has_header, 0
