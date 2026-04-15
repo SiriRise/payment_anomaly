@@ -19,6 +19,39 @@ def _digits_only(s: str) -> str:
     return "".join(c for c in s if c.isdigit())
 
 
+def normalize_ls(ls_account: str) -> str:
+    """Нормализует лицевой счёт, заменяя русские буквы на похожие цифры"""
+    if not ls_account:
+        return ls_account
+
+    # Соответствие русских букв и цифр
+    replacements = {
+        'З': '3',  # русская З на цифру 3
+        'з': '3',
+        'О': '0',  # русская О на ноль
+        'о': '0',
+        'В': '8',  # русская В на 8 (не всегда, но часто)
+        'в': '8',
+        'С': '5',  # русская С на 5 (иногда)
+        'с': '5',
+        # 'Х': 'X',  # русская Х на латинскую X
+        # 'х': 'x',
+        # 'К': 'K',  # русская К на латинскую K
+        # 'к': 'k',
+        # 'М': 'M',  # русская М на латинскую M
+        # 'м': 'm',
+        # 'Н': 'H',  # русская Н на латинскую H
+        # 'н': 'h',
+    }
+
+    result = []
+    for char in ls_account:
+        # Заменяем если есть соответствие, иначе оставляем как есть
+        result.append(replacements.get(char, char))
+
+    return ''.join(result)
+
+
 def parse_qr_gost(text: str | None) -> dict:
     if not text or "ST00012" not in text:
         return {}
@@ -131,10 +164,11 @@ def create_requisites_matcher() -> Matcher:
     mid = [{"IS_PUNCT": True, "OP": "*"}, {"IS_SPACE": True, "OP": "*"}]
     matcher.add("LS_TAG", [
 
-        [{"LOWER": {"IN": ["л/с:", "л/с", "лс", "l/s", "ls", "лич.сч", "личсч"]}}, *mid, num],
+        [{"LOWER": {"IN": ["л/с:", "л/с", "лс", "l/s", "ls", "лич.сч", "личсч","л/с"]}}, *mid, num],
         [
             {"LOWER": {"IN": ["л", "l", "лич"]}},
             {"IS_PUNCT": True, "OP": "*"},
+            {"ORTH": "/","OP": "*"},
             {"LOWER": {"IN": ["с", "с:", "s", "сч"]}},
             *mid,
             num
@@ -148,8 +182,10 @@ def create_requisites_matcher() -> Matcher:
             [
                 {"LOWER": {"IN": area_variants}},
                 {"IS_PUNCT": True, "OP": "*"},
+                {"ORTH": ":", "OP": "*"},
                 {"IS_SPACE": True, "OP": "*"},
-                {"LIKE_NUM": True, "OP": "?"},
+                #{"LIKE_NUM": True, "OP": "?"},
+                {"TEXT": {"REGEX": r"^[A-Za-zА-Яа-яёЁ\d]+$"}}
             ]
         ],
     )
@@ -212,10 +248,18 @@ def extract_entities_from_text(text: str, matcher: Matcher) -> dict:
         rule_name = matcher.vocab.strings[match_id]
         span = doc[start:end]
         if rule_name == "LS_TAG":
-            num_match = re.search(r'(\d{4,18}\s?[A-Za-zА-Яа-яёЁ]?)', span.text)
-            if num_match:
-                account = num_match.group(1).replace(" ", "")
-                result["ls_account"] = account
+            # num_match = re.search(r'(\d{4,18}\s?[A-Za-zА-Яа-яёЁ]?)', span.text)
+            # if num_match:
+            #     account = num_match.group(1).replace(" ", "")
+            #     result["ls_account"] = account
+            # continue
+            for i in range(start, len(doc)):
+                if doc[i].text == ":":
+                    # Следующий токен после двоеточия - это номер ЛС
+                    if i + 1 < len(doc):
+                        account = normalize_ls(doc[i + 1].text)
+                        result["ls_account"] = account
+                        break
             continue
 
         numbers = "".join(t.text for t in span if t.like_num)
@@ -327,7 +371,7 @@ def ner_from_pages(pages: list[dict]) -> dict[str, Any]:
 
         if str(h).strip():
             ent = extract_entities_from_text(h, matcher)
-            print("----------", ent)
+
             #if ent:
             print("ЕСТЬ")
             hdrs.append(
@@ -341,6 +385,7 @@ def ner_from_pages(pages: list[dict]) -> dict[str, Any]:
                     },
                 }
             )
+            print("----------", hdrs)
         # print(hdrs)
         for qi, qr in enumerate(item.get("qr_codes") or []):
             q = qr.get("data")

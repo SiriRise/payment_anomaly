@@ -53,7 +53,7 @@ def _names_match(h_val, qr_val, min_overlap=0.5):
 
 
 def parse_number(text, col_num=None,max_col = None):
-    print(f"До очистки: '{text}'")
+    #print(f"До очистки: '{text}'")
     if not text:
         return None
 
@@ -74,10 +74,10 @@ def parse_number(text, col_num=None,max_col = None):
                 # ИЛИ в исходной строке нет запятой перед пробелом
                 if first_part.isdigit() and ('.' in last_part or ',' in last_part):
                     cleaned = last_part
-                    print(f"После извлечения последней части (индекс + значение): '{cleaned}'")
-                else:
+                    #print(f"После извлечения последней части (индекс + значение): '{cleaned}'")
+                #else:
                     # Иначе оставляем как есть (это одно число с пробелом внутри)
-                    print("Пробел внутри числа, не извлекаем")
+                    #print("Пробел внутри числа, не извлекаем")
 
             # ТЕПЕРЬ заменяем запятую на точку и удаляем пробелы
         cleaned = cleaned.replace(',', '.')
@@ -87,7 +87,7 @@ def parse_number(text, col_num=None,max_col = None):
         cleaned = re.sub(r'[^\d.\-]', '', cleaned)
 
 
-        print(f"После очистки: '{cleaned}'")
+        #print(f"После очистки: '{cleaned}'")
 
 
 
@@ -143,8 +143,8 @@ def parse_number(text, col_num=None,max_col = None):
                     cleaned = '0.' + cleaned[1:]
 
         result = float(cleaned)
-        print(result)
-        return -result if is_negative else result
+        final_result = -result if is_negative else result
+        return final_result
 
     except Exception:
         return None
@@ -167,6 +167,7 @@ def check_table_formulas(tables: list) -> dict:
         "rows_checked": 0,
         "errors_count": 0
     }
+    sumITOG = 0
     for table in tables:
         page_num = table.get('page', '?')
         table_idx = table.get('table_idx', '?')
@@ -227,12 +228,15 @@ def check_table_formulas(tables: list) -> dict:
             row_values = {}
             for cell in row_cells:
                 col = cell.get('col_num', 0)
-                if col not in row_values and 1 <= col <= 14:
+                if col not in row_values and 2 <= col <= 14:
                     txt = cell.get('text', '').strip()
                     if txt and txt != '-':
                         val = parse_number(txt, col_num=col, max_col=max_col)
                         if val is not None:
                             row_values[col] = val
+                elif col not in row_values and col ==1:
+                    txt = cell.get('text','').strip()
+                    row_values[col] = txt
 
             c1  = row_values.get(1)
             c2  = row_values.get(2)
@@ -249,7 +253,10 @@ def check_table_formulas(tables: list) -> dict:
             c13 = row_values.get(13)
             c14 = row_values.get(14)
 
+
+
             if max_col == 15:
+
 
                 row_errors = []
 
@@ -283,15 +290,26 @@ def check_table_formulas(tables: list) -> dict:
                             "diff": abs(calc - c13)
                         })
 
-                if c10 is not None and c14 is not None:
-                    calc = c10 + (c13 or 0)
-                    if abs(calc - c14) > 0.50:
+                if c10 is not None and c14 is not None and c13 is not None:
+                    if c13 < 0 and c14!=0:
+
                         row_errors.append({
-                            "formula": "C14 = C10 + C13",
-                            "expected": calc,
+                            "formula": "C13 отрицательное С14 должно быть 0",
+                            "expected": c14,
                             "actual": c14,
-                            "diff": abs(calc - c14)
+                            "diff": None
                         })
+                        continue
+
+                    elif c13 > 0:
+                        calc = c10 + (c13 or 0)
+                        if abs(calc - c14) > 0.50:
+                            row_errors.append({
+                                "formula": "C14 = C10 + C13",
+                                "expected": calc,
+                                "actual": c14,
+                                "diff": abs(calc - c14)
+                            })
 
                 if row_errors:
                     stats["errors_count"] += len(row_errors)
@@ -309,6 +327,7 @@ def check_table_formulas(tables: list) -> dict:
                     stats["rows_checked"] += 1
 
             if max_col == 10:
+                print(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10)
 
                 row_errors = []
 
@@ -332,8 +351,11 @@ def check_table_formulas(tables: list) -> dict:
                             "diff": abs(calc - c8)
                         })
 
-                if c5 is not None and c9 is not None:
-                    calc = (c5 or 0) + (c8 or 0)
+                if c5 is not None and c9 is not None and c8 is not None:
+                    if c8 < 0:
+                        calc = (c5 or 0) + 0
+                    else:
+                        calc = (c5 or 0) + (c8 or 0)
                     if abs(calc - c9) > 0.50:
                         row_errors.append({
                             "formula": "C9 = C5 + C8",
@@ -409,6 +431,14 @@ def check_table_formulas(tables: list) -> dict:
                     })
                 else:
                     stats["rows_checked"] += 1
+
+            if c1.lower() == "итого:":
+                print(c1.lower())
+                sumITOG += c9
+            if 'сумма к оплате (c учетом ндс)' in c1.lower():
+                sumITOG += c3
+
+    print(f'{sumITOG:#^30}')
     return {"errors": errors, "stats": stats}
 
 
@@ -507,10 +537,11 @@ def validate_qr_vs_tables(data):
         page = header.get("page")
         entities = header.get("extracted_entities", {})
         missing = [f for f in required_header_fields if not _normalize_val(entities.get(f))]
+        print(missing)
         if missing:
             discrepancies.append({
                 "doc_idx": doc_idx, "page": page, "qr_idx": None,
-                "type": "Отсутствуют обязательные поля в шапке",
+                "type": f"Отсутствуют обязательные поля в шапке: {missing} ",
                 "missing_fields": missing,
                 "header_data": {f: entities.get(f) for f in required_header_fields}
             })
@@ -545,6 +576,7 @@ def validate_qr_vs_tables(data):
                 _normalize_val(qr.get('firstName')),
                 _normalize_val(qr.get('middleName'))
             ]
+
             qr_owner = " ".join(filter(None, qr_owner_parts)).strip() or None
             print(qr_owner)
 
@@ -576,14 +608,14 @@ def validate_qr_vs_tables(data):
                     })
                     stats["header_vs_qr_mismatch"] += 1
 
-            elif bool(h_owner) != bool(qr_owner):
-                print("нет владельца в шапке")
-                discrepancies.append({
-                    "qr_idx": qr_idx, "doc_idx": doc_idx, "page": page,
-                    "type": "ФИО владельца найдено только в одном источнике",
-                    "header_val": h_owner, "qr_val": qr_owner
-                })
-                stats["header_vs_qr_mismatch"] += 1
+            # elif bool(h_owner) != bool(qr_owner):
+            #     print("нет владельца в шапке")
+            #     discrepancies.append({
+            #         "qr_idx": qr_idx, "doc_idx": doc_idx, "page": page,
+            #         "type": "ФИО владельца найдено только в одном источнике",
+            #         "header_val": h_owner, "qr_val": qr_owner
+            #     })
+            #     stats["header_vs_qr_mismatch"] += 1
 
         doc_tables = tables_by_doc.get(doc_idx, [])
         if not doc_tables:

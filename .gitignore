@@ -12,3 +12,7 @@
 /__pycache__/
 /onnx_models/
 /export_easyocr_onnx.py
+/img.png
+/cropped.jpg
+/app/onnx_models/
+/app/test/

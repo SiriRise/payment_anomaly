@@ -255,6 +255,7 @@ def _stream_pipeline(pdf_path: str, job_id: str, use_gpu: bool, report_filename:
     job_img_dir = _get_job_images_dir(job_id)
     current_doc_header: dict = {}
 
+    doc_buffer = {}
     try:
         for page_data in _run_search(pdf_path, job_img_dir, job_id):
             is_new = page_data.get("is_new_doc", False)

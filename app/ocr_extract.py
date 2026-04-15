@@ -12,6 +12,9 @@ from pyzbar.pyzbar import decode as pyzbar_decode
 
 _EASYOCR_READERS: dict[tuple[bool, str, tuple[str, ...]], Any] = {}
 KERNEL = np.ones((2, 2), np.uint8)
+SCRIPT_DIR = Path(__file__).parent.resolve()
+SAVE_DIR = SCRIPT_DIR / "test"
+os.makedirs("test", exist_ok=True)
 
 
 def get_easyocr_reader(*, use_gpu: bool | None = None) -> Any:
@@ -44,7 +47,7 @@ def extract_header_text(img_cv: np.ndarray, doc_info: dict[str, Any], *, reader:
     header_crop = img_cv[header_y:content_y, :]
     if header_crop.size == 0:
         return {}
-    result = reader.readtext(header_crop, detail=0, min_size=1,mag_ratio = 0.8)
+    result = reader.readtext(header_crop, detail=0, min_size=1)
 
     text = " ".join(result) if result else ""
     print(text+"\n")
@@ -103,7 +106,7 @@ def decode_qr_code(img_cv: np.ndarray, qr_info: dict[str, Any]) -> tuple[str | N
 
 
 def extract_cell_text(img_cv: np.ndarray, abs_x: int, abs_y: int, w: int, h: int, *, reader: Any) -> str:
-    # 1. Обрезаем по границам изображения
+
     y1 = max(0, abs_y)
     y2 = min(img_cv.shape[0], abs_y + h)
     x1 = max(0, abs_x)
@@ -116,34 +119,51 @@ def extract_cell_text(img_cv: np.ndarray, abs_x: int, abs_y: int, w: int, h: int
     if cell_img.size == 0:
         return ""
 
-    # 2. Пороги для переключения логики (в пикселях)
-    # Настройте под DPI ваших сканов. Для 300 DPI обычно ок:
-    WIDTH_THRESHOLD = 250  # Если шире → возможна многострочность/табличная вёрстка внутри ячейки
-    HEIGHT_THRESHOLD = 40  # Если выше → может быть несколько строк текста
+    WIDTH_THRESHOLD = 250
+    HEIGHT_THRESHOLD = 40
 
     # 3. Выбор метода
     if w > WIDTH_THRESHOLD and h > HEIGHT_THRESHOLD:
-        # Широкая + высокая → readtext найдёт строки, разберёт layout
-        result = reader.readtext(cell_img, detail=0, min_size=2)
+
+        result = reader.readtext(cell_img, detail=0, min_size=2,paragraph=True)
         text = " ".join(result)
+        print(text)
 
     else:
-        # Узкая/низкая (обычно число или одно слово) → recognize быстрее и точнее
-        # ⚠️ ВАЖНО: recognize принимает СПИСОК изображений, а не один массив
-        result = reader.recognize(cell_img, detail=0)
+
+        _, thresh = cv2.threshold(cell_img, 127, 255, cv2.THRESH_BINARY_INV)
+
+        coords = cv2.findNonZero(thresh)
+
+        if coords is None:
+
+            crop = cell_img
+        else:
+
+            bx, by, bw, bh = cv2.boundingRect(coords)
+
+            pad = 3
+            y1_c = max(0, by - pad)
+            y2_c = min(cell_img.shape[0], by + bh + pad)
+            x1_c = max(0, bx - pad)
+            x2_c = min(cell_img.shape[1], bx + bw + pad)
+
+            crop = cell_img[y1_c:y2_c, x1_c:x2_c]
+            h, w = crop.shape
+            if h <19 and w<19:
+                return ""
+        if crop is None or crop.size == 0:
+            return ""
+
+        result = reader.recognize(crop, detail=0)
         text = result[0] if result else ""
-        #print(f"{text}\n")
+        filename = SAVE_DIR / f"crop____{text}_{x1}_test.jpg"
 
-    # 4. Исправление багов исходного кода
-    # text = text.replace('"', '')  # строки неизменяемы, нужно присваивание
-    text = text.strip()  # убираем лишние пробелы/переносы по краям
+        cv2.imwrite(filename, crop)
 
-      # Для отладки. В продакшене лучше убрать или логировать
+    text = text.strip()
+
     return text
-
-
-
-
 
 
 
