@@ -350,18 +350,24 @@ def check_table_formulas(tables: list, doc_context: dict = None) -> dict:
                         })
 
                 if c5 is not None and c9 is not None and c8 is not None:
-                    if c1.lower() != "всего:":
-                        if c8 < 0:
-                            calc = (c5 or 0) + 0
+                    if c1.lower() != "итого:":
+                        if c8 < 0 and c9!=0:
+                            row_errors.append({
+                                "formula": "C8 отрицательное С9 должно быть 0",
+                                "expected": c9,
+                                "actual": c9,
+                                "diff": None
+                            })
+                            continue
                         else:
                             calc = (c5 or 0) + (c8 or 0)
-                        if abs(calc - c9) > 0.50:
-                            row_errors.append({
-                                "formula": "C9 = C5 + C8",
-                                "expected": calc,
-                                "actual": c9,
-                                "diff": abs(calc - c9)
-                            })
+                            if abs(calc - c9) > 0.50:
+                                row_errors.append({
+                                    "formula": "C9 = C5 + C8",
+                                    "expected": calc,
+                                    "actual": c9,
+                                    "diff": abs(calc - c9)
+                                })
 
                 if row_errors:
                     doc_context["stats"]["errors_count"] += len(row_errors)
@@ -463,12 +469,6 @@ def finalize_formula_validation(doc_context: dict) -> list:
 
     doc_context["pending_totals"] = []
     return late_errors
-
-
-
-
-
-
 
 
 def get_entities_from_table(table: dict) -> dict:
