@@ -84,27 +84,6 @@ def decode_qr_code(img_cv: np.ndarray, qr_info: dict[str, Any]) -> tuple[str | N
         return None, None
 
 
-# def extract_cell_text(img_cv: np.ndarray, abs_x: int, abs_y: int, w: int, h: int, *, reader: Any) -> str:
-#     y1 = max(0, abs_y)
-#     y2 = min(img_cv.shape[0], abs_y + h)
-#     x1 = max(0, abs_x)
-#     x2 = min(img_cv.shape[1], abs_x + w)
-#     if y1 >= y2 or x1 >= x2:
-#         return ""
-#     cell_img = img_cv[y1:y2, x1:x2]
-#     if cell_img.size == 0:
-#         return ""
-#
-#     # result = reader.readtext(cell_img, detail=0, min_size=2)
-#     # text = " ".join(result) if result else ""
-#     result = reader.recognize(cell_img, detail=0, batch_size=1)
-#     text = result[0] if result else ""
-#     text.replace('"','')
-#
-#     print(text+"\n")
-#     return text.strip()
-
-
 def extract_cell_text(img_cv: np.ndarray, abs_x: int, abs_y: int, w: int, h: int, *, reader: Any) -> str:
 
     y1 = max(0, abs_y)
