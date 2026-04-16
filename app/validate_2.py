@@ -6,6 +6,8 @@ from docx import Document
 from docx.shared import RGBColor
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 
+from state import DocProcessingState
+
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
@@ -160,14 +162,13 @@ def get_val(row_cells, col_num):
     return None
 
 
-def check_table_formulas(tables: list, doc_context: dict = None) -> dict:
-    if doc_context is None:
-        doc_context = {
-            "sumITOG": 0.0,
-            "pending_totals": [],  # сюда складываем строки "Итого" для финальной проверки
-            "errors": [],
-            "stats": {"tables_checked": 0, "rows_checked": 0, "errors_count": 0}
-        }
+def check_table_formulas(tables: list, state: DocProcessingState) -> dict:
+    doc_context = {
+        "sumITOG": state.sum_itog,
+        "pending_totals": state.pending_totals,
+        "errors": state.errors,
+        "stats": state.stats
+    }
 
 
     for table in tables:
@@ -438,13 +439,19 @@ def check_table_formulas(tables: list, doc_context: dict = None) -> dict:
                 else:
                     doc_context["stats"]["rows_checked"] += 1
     print(
-        f"[CTX] doc_idx={tables[0].get('doc_idx') if tables else '?'} | sumITOG={doc_context['sumITOG']:.2f} | pending={len(doc_context['pending_totals'])}")
+        f"[CTX] doc_idx={tables[0].get('doc_idx') if tables else '?'} | sumITOG={doc_context['sumITOG']:.2f} | pending={(doc_context['pending_totals'])}")
+
+    state.sum_itog = doc_context["sumITOG"]
+    state.pending_totals = doc_context["pending_totals"]
+    state.errors = doc_context["errors"]
+    state.stats = doc_context["stats"]
+
     return doc_context
 
 
 def finalize_formula_validation(doc_context: dict) -> list:
     total_sum = doc_context["sumITOG"]
-    print(f"[FINALIZE] sumITOG={doc_context['sumITOG']:.2f} | checking {len(doc_context['pending_totals'])} pending totals")
+    print(f"[FINALIZE] sumITOG={doc_context['sumITOG']:.2f} | checking {(doc_context['pending_totals'])} pending totals")
     late_errors = []
 
     for item in doc_context["pending_totals"]:
