@@ -193,255 +193,173 @@ def finalize_all_documents(state: DocProcessingState, job_id: str, image_version
 
 
 def process_single_page(
-        page_enriched: dict,
-        ner_page: dict,
-        state: DocProcessingState,
-        job_id: str,
-        image_version: str,
-        is_new_doc: bool
-) -> tuple[dict | None, dict | None]:
+    page_enriched: dict,
+    ner_page: dict,
+    state: DocProcessingState,
+    job_id: str,
+    image_version: str
+) -> dict:
     current_page_num = page_enriched.get("page", 0)
 
+    # 1. Шапка
     found_headers = ner_page.get("headers", [])
     if found_headers:
         state.update_header(found_headers[0])
 
+    # 2. QR vs Tables
     page_ner_for_validation = {
         "tables": ner_page.get("tables", []),
         "qr_codes": ner_page.get("qr_codes", []),
         "headers": [state.header] if state.header else []
     }
-
     discrepancies, _ = validate_qr_vs_tables({"ner": page_ner_for_validation})
     state.add_tables(ner_page.get("tables", []))
 
-    # Проверка формул (обновляет state напрямую)
+    # 3. Формулы + трекинг страницы с итогом
     check_table_formulas(ner_page.get("tables", []), state)
+    if state.pending_totals:
+        state.page_with_total = int(state.pending_totals[-1].get("page", 0))
 
-    logger.debug(
-        f"Стр. {current_page_num}: sumITOG={state.sum_itog:.2f}, pending={len(state.pending_totals)}, errors={len(state.errors)}")
-
+    # 4. Фильтруем ошибки только для текущей страницы
     current_page_formula_errors = [
-        e for e in state.errors
-        if str(e.get("page", "")) == str(current_page_num)
+        e for e in state.errors if str(e.get("page", "")) == str(current_page_num)
     ]
-    current_formula_result = {
-        "errors": current_page_formula_errors,
-        "stats": state.stats
-    }
+    current_formula_result = {"errors": current_page_formula_errors, "stats": state.stats}
 
+    # 5. Строим payload
     view = _build_validation_view(
         ner_page, discrepancies, current_formula_result, job_id=job_id, image_version=image_version
     )
-
     page_payload = next(
         (p for p in view["pages"] if p.get("page") == current_page_num),
         {"page": current_page_num, "highlights": [], "messages": []}
     )
     page_payload["image_url"] = f"/output-images/{job_id}/page_{page_enriched.get('page')}_original.jpg"
-
-    formula_errors_payload = None
-    if is_new_doc and state.doc_idx > 0 and (state.pending_totals or state.tables_cache):
-        # ✅ Правильная передача и обновление state
-        ctx = state.to_validation_context()
-        late_errors = finalize_formula_validation(ctx)
-        state.merge_formula_context(ctx)  # Обновляем state
-
-        if late_errors and isinstance(late_errors, list) and len(late_errors) > 0:
-            for t in state.tables_cache:
-                t["doc_idx"] = state.doc_idx
-            late_view = _build_validation_view(
-                ner_data={"tables": state.tables_cache},
-                discrepancies=[],
-                formula_result={"errors": late_errors, "stats": {}},
-                job_id=job_id,
-                image_version=image_version
-            )
-            page_data = late_view.get("pages", [{}])[0]
-            formula_errors_payload = {
-                "type": EventType.PAGE_RESULT,
-                "data": page_data
-            }
-
-        if state.doc_idx > 0:
-            new_doc_idx = page_enriched.get("doc_idx", 0)
-            state.reset_for_new_doc(new_doc_idx)
-        else:
-            state.doc_idx = page_enriched.get("doc_idx", 0)
-
-    return page_payload, formula_errors_payload
+    return page_payload
 
 
 
+def _flush_document_buffer(
+    buffer: list[dict],
+    state: DocProcessingState,
+    job_id: str,
+    image_version: str
+) -> list[str]:
+    """Финализирует документ, внедряет ошибки итогов и возвращает список JSON-строк"""
+    if not buffer:
+        return []
+
+    # 1. Финализация формул
+    late_errors = []
+    if state.pending_totals:
+        late_errors = finalize_formula_validation(state.to_validation_context())
+
+    # 2. Внедряем ошибки строго в нужную страницу
+    # 2. Внедряем ошибки строго в нужную страницу
+    if late_errors:
+        # 🔑 Берём страницу ИЗ pending_totals (там точный номер)
+        target_page = None
+        if state.pending_totals:
+            target_page = int(state.pending_totals[0].get("page", 0))
+
+        # Фолбэк: если pending_totals пуст (уже очищен), берём из первой ошибки
+        if target_page == 0 and late_errors:
+            err_page = late_errors[0].get("page")
+            target_page = int(err_page) if str(err_page).isdigit() else int(buffer[-1].get("page", 0))
+
+        # Финальный фолбэк: последняя страница документа
+        if target_page == 0:
+            target_page = int(buffer[-1].get("page", 0))
+        err_view = _build_validation_view(
+            ner_data={"tables": state.tables_cache},
+            discrepancies=[],
+            formula_result={"errors": late_errors, "stats": {}},
+            job_id=job_id,
+            image_version=image_version
+        )
+
+        logger.debug(f"💉 Внедряем итоговую ошибку в страницу #{target_page}")
+
+        for p in buffer:
+            # 🔑 Строгое сравнение через int
+            if int(p.get("page", 0)) == target_page:
+                for err_p in err_view.get("pages", []):
+                    p["highlights"].extend(err_p.get("highlights", []))
+                    p["messages"].extend(err_p.get("messages", []))
+                break  # Внедрили, выходим
+
+    # 3. Явно добавляем doc_idx в каждую страницу для фронтенда
+    for p in buffer:
+        p["doc_idx"] = state.doc_idx
+
+    # 4. Возвращаем по одной JSON-строке
+    return [json_line(EventType.PAGE_RESULT, data=p) for p in buffer]
 
 
-
-
-# def process_single_page(
-#     page_enriched: dict,
-#     ner_page: dict,
-#     state: DocProcessingState,
-#     job_id: str,
-#     image_version: str,
-#     is_new_doc: bool
-# ) -> tuple[dict | None, dict | None]:
-#     current_page_num = page_enriched.get("page", 0)
-#     """
-#     Обрабатывает одну страницу: валидация + построение view.
-#     Возвращает: (page_payload для стрима, formula_errors_payload или None)
-#     """
-#     # Обновляем шапку, если это новый документ или найдена новая
-#     found_headers = ner_page.get("headers", [])
-#     if found_headers:
-#         state.update_header(found_headers[0])
-#
-#     # Готовим данные для валидации
-#     page_ner_for_validation = {
-#         "tables": ner_page.get("tables", []),
-#         "qr_codes": ner_page.get("qr_codes", []),
-#         "headers": [state.header] if state.header else []
-#     }
-#
-#     # Валидация QR vs Tables
-#     discrepancies, _ = validate_qr_vs_tables({"ner": page_ner_for_validation})
-#
-#     # Кэшируем таблицы для финальной проверки формул
-#     state.add_tables(ner_page.get("tables", []))
-#
-#     # Проверка формул — явная синхронизация state
-#     # validation_ctx = {
-#     #     "sumITOG": state.sum_itog,
-#     #     "pending_totals": state.pending_totals,
-#     #     "errors": state.errors,
-#     #     "stats": state.stats
-#     # }
-#     # updated_ctx = check_table_formulas(ner_page.get("tables", []), validation_ctx)
-#     # state.merge_formula_context(updated_ctx)
-#     #
-#     # # ✅ Явно забираем значения обратно (float неизменяем!)
-#     # state.sum_itog = updated_ctx["sumITOG"]
-#     # state.pending_totals = updated_ctx["pending_totals"]
-#     # state.errors = updated_ctx["errors"]
-#     # state.stats = updated_ctx["stats"]
-#     # logger.debug(f"Стр. {current_page_num}: sumITOG={state.sum_itog:.2f}, pending={len(state.pending_totals)}")
-#
-#     # ✅ Передаём контекст напрямую — валидатор мутирует state через ссылки
-#     check_table_formulas(ner_page.get("tables", []), state)
-#     logger.debug(f"Стр. {current_page_num}: sumITOG={state.sum_itog:.2f}, pending={len(state.pending_totals)}")
-#
-#     current_page_formula_errors = [
-#         e for e in state.errors if e.get("page") == current_page_num
-#     ]
-#     current_formula_result = {
-#         "errors": current_page_formula_errors,
-#         "stats": state.stats
-#     }
-#
-#     # Строим view для фронтенда
-#     view = _build_validation_view(
-#         ner_page, discrepancies, current_formula_result, job_id=job_id, image_version=image_version
-#     )
-#     # page_payload = (view["pages"] or [{}])[0]
-#     # page_payload["page"] = page_enriched.get("page")
-#
-#     page_payload = next(
-#         (p for p in view["pages"] if p.get("page") == current_page_num),
-#         {"page": current_page_num, "highlights": [], "messages": []}
-#     )
-#
-#     page_payload["image_url"] = f"/output-images/{job_id}/page_{page_enriched.get('page')}_original.jpg"
-#
-#     # Проверяем, нужно ли вернуть ошибки формул (при смене документа)
-#     # Финализация предыдущего документа при смене
-#     formula_errors_payload = None
-#     # if is_new_doc and (state.pending_totals or state.tables_cache):
-#     #     ctx_finalize = {
-#     #         "sumITOG": state.sum_itog,
-#     #         "pending_totals": state.pending_totals,
-#     #         "errors": state.errors,
-#     #         "stats": state.stats
-#     #     }
-#     #late_errors = finalize_formula_validation(ctx_finalize)
-#     if is_new_doc and state.doc_idx > 0 and (state.pending_totals or state.tables_cache):
-#         late_errors = finalize_formula_validation(state)
-#         if late_errors and isinstance(late_errors, list) and len(late_errors) > 0:
-#             # ✅ Присваиваем doc_idx ПРЕДЫДУЩЕГО документа (он хранится в state.doc_idx)
-#             for t in state.tables_cache:
-#                 t["doc_idx"] = state.doc_idx
-#             late_view = _build_validation_view(
-#                 ner_data={"tables": state.tables_cache},
-#                 discrepancies=[],
-#                 formula_result={"errors": late_errors, "stats": {}},
-#                 job_id=job_id,
-#                 image_version=image_version
-#             )
-#
-#             page_data = late_view.get("pages", [{}])[0]
-#             formula_errors_payload = {
-#                 "type": EventType.PAGE_RESULT,
-#                 "data": page_data
-#             }
-#
-#         # ✅ Полная очистка состояния под новый документ
-#         # ✅ Сначала финализация предыдущего документа (если есть), потом сброс под новый
-#         if state.doc_idx > 0:  # только если это не первый документ в файле
-#             new_doc_idx = page_enriched.get("doc_idx", 0)
-#             state.reset_for_new_doc(new_doc_idx)
-#         else:
-#             # Это первый документ — просто устанавливаем его индекс
-#             state.doc_idx = page_enriched.get("doc_idx", 0)
-#
-#     return page_payload, formula_errors_payload
 
 
 
 def stream_pipeline(pdf_path: str, job_id: str, use_gpu: bool, report_filename: str):
     job_img_dir = get_job_images_dir(job_id)
     state = DocProcessingState()
-
+    doc_buffer: list[dict] = []
 
     try:
         for page_data in run_search(pdf_path, job_img_dir, job_id):
             page_num = page_data.get("page")
-            # doc_idx = page_data.get("doc_idx", 0)
+            doc_idx = page_data.get("doc_idx", 0)
             is_new = page_data.get("is_new_doc", False)
 
-            # 1. Статус: structure
-            yield json_line(EventType.STATUS, page_num, "structure", f"Поиск структур на странице {page_num}")
+            # 1. Статусы (новый формат)
+            yield json_line(EventType.STATUS, page_num, "structure",
+                            f"Документ #{doc_idx}, страница {page_num}: Поиск структур")
 
-            # 2. OCR
-            yield json_line(EventType.STATUS, page_num, "ocr", f"Распознавание данных на странице {page_num}")
+            yield json_line(EventType.STATUS, page_num, "ocr",
+                            f"Документ #{doc_idx}, страница {page_num}: Распознавание данных")
+
             enriched = run_extract(job_img_dir, [page_data], use_gpu=use_gpu)
-            if not enriched:
-                continue
+            if not enriched: continue
             page_enriched = enriched[0]
 
-            # 3. NER
-            yield json_line(EventType.STATUS, page_num, "ner", f"Классификация сущностей на странице {page_num}")
+            yield json_line(EventType.STATUS, page_num, "ner",
+                            f"Документ #{doc_idx}, страница {page_num}: Классификация сущностей")
+
             ner_page = run_ner([page_enriched])
-            if not ner_page:
-                continue
+            if not ner_page: continue
 
-            # 4. Validation + view
-            yield json_line(EventType.STATUS, page_num, "validation", f"Валидация данных на странице {page_num}")
-            page_payload, formula_payload = process_single_page(
-                page_enriched, ner_page, state, job_id, report_filename, is_new
+            yield json_line(EventType.STATUS, page_num, "validation",
+                            f"Документ #{doc_idx}, страница {page_num}: Валидация данных")
+
+            # 2. Обработка и буферизация
+            page_payload = process_single_page(
+                page_enriched, ner_page, state, job_id, report_filename
             )
-            if page_payload:
-                yield json_line(EventType.PAGE_RESULT, data=page_payload)
-            if formula_payload:
-                yield json.dumps(formula_payload) + "\n"
+            doc_buffer.append(page_payload)
 
+            # 3. Если документ закончился → сбрасываем буфер на фронт
+            # 3. Если документ закончился → сначала сброс state, потом отправка
+            if is_new and state.doc_idx > 0:
+                # ✅ Сначала финализация и отправка старого документа
+                for payload_json in _flush_document_buffer(doc_buffer, state, job_id, report_filename):
+                    yield payload_json
+                doc_buffer.clear()
 
-        # Финализация всех документов
-        final_payloads = finalize_all_documents(state, job_id, report_filename)
-        for payload in final_payloads:
-            yield json.dumps(payload) + "\n"
+                # ✅ ТОЛЬКО ПОТОМ сброс state под новый документ
+                new_doc_idx = page_enriched.get("doc_idx", 0)
+                state.reset_for_new_doc(new_doc_idx)
 
-        yield json_line(EventType.COMPLETE, message="Все страницы обработаны")
+            elif is_new and state.doc_idx == 0:
+                # Первый документ в файле
+                state.doc_idx = page_enriched.get("doc_idx", 0)
+
+        # Финализация последнего документа в файле
+        for payload_json in _flush_document_buffer(doc_buffer, state, job_id, report_filename):
+            yield payload_json
+
+        yield json_line(EventType.COMPLETE, message="Все документы обработаны")
 
     except Exception as e:
-        logger.exception("Критическая ошибка в _stream_pipeline: %s", e)
+        logger.exception("Критическая ошибка в stream_pipeline: %s", e)
         yield json.dumps({
             "type": EventType.ERROR,
             "kind": "system",

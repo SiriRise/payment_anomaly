@@ -227,7 +227,7 @@ def check_table_formulas(tables: list, state: DocProcessingState) -> dict:
             c13 = row_values.get(13)
             c14 = row_values.get(14)
 
-            row_errors = []
+
 
             c1_str = c1.lower() if isinstance(c1, str) else ""
 

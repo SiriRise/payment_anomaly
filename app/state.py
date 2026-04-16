@@ -10,6 +10,7 @@ class DocProcessingState:
         self.errors: list = []
         self.tables_cache: list = []
         self.stats = {"tables_checked": 0, "rows_checked": 0, "errors_count": 0}
+        self.page_with_total: int | None = None  # 🆕 Трекаем страницу с итогом
 
     def update_header(self, new_header: dict) -> None:
         if new_header:
