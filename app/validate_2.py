@@ -172,7 +172,14 @@ def check_table_formulas(tables: list, state: DocProcessingState) -> dict:
 
 
     for table in tables:
-        page_num = table.get('page', '?')
+        page_raw = table.get('page')
+        # ✅ Гарантируем, что page_num — всегда int
+        try:
+            page_num = int(page_raw) if page_raw is not None and str(page_raw).isdigit() else 0
+        except (ValueError, TypeError):
+            page_num = 0
+        if page_num <= 0:
+            continue  # Пропускаем строки без валидной страницы
         table_idx = table.get('table_idx', '?')
         cells = table.get('cells_data', [])
 
@@ -460,7 +467,7 @@ def finalize_formula_validation(doc_context: dict) -> list:
         if target_val is not None and abs(total_sum - target_val) > 0.50:
             err = {
                 "table_idx": item["table_idx"],
-                "page": item["page"],
+                "page": int(item["page"]) if str(item.get("page", "")).isdigit() else 0,
                 "row": item["row"],
                 "errors": [{
                     "formula": f"Итого ≠ Сумма по всем страницам ({total_sum:.2f})",

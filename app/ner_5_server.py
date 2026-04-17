@@ -23,6 +23,8 @@ def normalize_ls(ls_account: str) -> str:
     """Нормализует лицевой счёт, заменяя русские буквы на похожие цифры"""
     if not ls_account:
         return ls_account
+    if ls_account.isalpha():
+        return ""
 
     # Соответствие русских букв и цифр
     replacements = {
@@ -164,14 +166,20 @@ def create_requisites_matcher() -> Matcher:
     mid = [{"IS_PUNCT": True, "OP": "*"}, {"IS_SPACE": True, "OP": "*"}]
     matcher.add("LS_TAG", [
 
-        [{"LOWER": {"IN": ["л/с:", "л/с", "лс", "l/s", "ls", "лич.сч", "личсч","л/с"]}}, *mid, num],
+        [
+            {"LOWER": {"IN": ["л/с:", "л/с", "лс", "l/s", "ls", "лич.сч", "личсч","л/с"]}},
+            # *mid,
+            # num,
+            {"TEXT": {"NOT_IN": ["Идентификатор"]}, "OP": "+"}
+        ],
         [
             {"LOWER": {"IN": ["л", "l", "лич"]}},
             {"IS_PUNCT": True, "OP": "*"},
             {"ORTH": "/","OP": "*"},
             {"LOWER": {"IN": ["с", "с:", "s", "сч"]}},
-            *mid,
-            num
+            # *mid,
+            # num,
+            {"TEXT": {"NOT_IN": ["Идентификатор"]}, "OP": "+"}
         ]
     ])
 
@@ -179,13 +187,27 @@ def create_requisites_matcher() -> Matcher:
     matcher.add(
         "AREA_TAG",
         [
+            # [
+            #     {"LOWER": {"IN": area_variants}},
+            #     {"IS_PUNCT": True, "OP": "*"},
+            #     {"ORTH": ":", "OP": "*"},
+            #     {"IS_SPACE": True, "OP": "*"},
+            #     {"LIKE_NUM": True, "OP": "?"},
+            #
+            # ]
+            # [
+            #     {"LOWER": {"IN": area_variants}},  # Ключевое слово (Площадь)
+            #     {"OP": "*"},  # Любой мусор (пом, точки, двоеточия, пробелы) пока не встретим число
+            #     {"LIKE_NUM": True, "OP": "+"},
+            # ]
             [
                 {"LOWER": {"IN": area_variants}},
                 {"IS_PUNCT": True, "OP": "*"},
-                {"ORTH": ":", "OP": "*"},
+                {"ORTH": ":", "OP": "?"},
                 {"IS_SPACE": True, "OP": "*"},
-                #{"LIKE_NUM": True, "OP": "?"},
-                {"TEXT": {"REGEX": r"^[A-Za-zА-Яа-яёЁ\d]+$"}}
+                {"LIKE_NUM": True},  # Первая часть числа (53)
+                {"IS_PUNCT": True, "OP": "?"},  # Опциональная запятая/точка внутри числа
+                {"LIKE_NUM": True, "OP": "?"},  # Вторая часть числа (700), если есть
             ]
         ],
     )
@@ -248,16 +270,11 @@ def extract_entities_from_text(text: str, matcher: Matcher) -> dict:
         rule_name = matcher.vocab.strings[match_id]
         span = doc[start:end]
         if rule_name == "LS_TAG":
-            # num_match = re.search(r'(\d{4,18}\s?[A-Za-zА-Яа-яёЁ]?)', span.text)
-            # if num_match:
-            #     account = num_match.group(1).replace(" ", "")
-            #     result["ls_account"] = account
-            # continue
             for i in range(start, len(doc)):
                 if doc[i].text == ":":
-                    # Следующий токен после двоеточия - это номер ЛС
                     if i + 1 < len(doc):
                         account = normalize_ls(doc[i + 1].text)
+                        print(f"{account:#^100}")
                         result["ls_account"] = account
                         break
             continue

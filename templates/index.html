@@ -37,6 +37,9 @@
         <span class="status-icon">ℹ️</span>
         <span id="statusText">Выберите файл для начала работы</span>
       </div>
+      <div id="errorPagesTracker" style="display: none; margin: 10px 0; padding: 8px 12px; background: #fef3c7; border: 1px solid #f59e0b; border-radius: 6px; font-size: 14px; color: #92400e;">
+        ⚠️ Ошибки найдены на страницах: <span id="errorPagesList" style="font-weight: 600;">—</span>
+      </div>
 
       <!-- Область просмотра -->
       <div id="viewer" class="viewer-container">
@@ -72,8 +75,31 @@
     const statusBar = document.getElementById('statusBar');
     const statusText = document.getElementById('statusText');
     const statusIcon = statusBar.querySelector('.status-icon');
+    
 
     let pageMap = {};
+    let activeDocIdx = 0;      // Текущий документ (берём из статусов)
+    let lastSwitchedDocIdx = -1; // На какой документ мы уже переключили вид
+    let pagesWithErrors = new Set();
+
+
+
+
+    function updateErrorTracker() {
+          const tracker = document.getElementById('errorPagesTracker');
+          const listSpan = document.getElementById('errorPagesList');
+          if (pagesWithErrors.size === 0) {
+            tracker.style.display = 'none';
+          } else {
+            tracker.style.display = 'block';
+            // Сортируем числа по возрастанию и соединяем через запятую
+            const sorted = Array.from(pagesWithErrors).sort((a, b) => a - b);
+            listSpan.textContent = sorted.join(', ');
+          }
+        }
+
+
+
 
     function setStatus(text, type = 'idle', icon = 'ℹ️') {
       statusText.textContent = text;
@@ -153,6 +179,11 @@
       pageSelect.innerHTML = '';
       reportLink.style.display = 'none';
 
+
+      pagesWithErrors.clear(); 
+      updateErrorTracker();
+
+
       setStatus("Подключение к серверу...", "processing", "🔌");
 
       try {
@@ -181,24 +212,41 @@
 
             if (msg.type === 'status') {
               setStatus(msg.msg, "processing", "⚙️");
+              const docMatch = msg.msg.match(/Документ #(\d+)/);
+              if (docMatch) activeDocIdx = parseInt(docMatch[1]);
             }
             else if (msg.type === 'page') {
               const p = msg.data;
-              pageMap[String(p.page)] = p;
+              const pageNum = String(p.page);
+              pageMap[pageNum] = p;
 
-              if (!pageSelect.querySelector(`option[value="${p.page}"]`)) {
+              if (!pageSelect.querySelector(`option[value="${pageNum}"]`)) {
                 const option = document.createElement('option');
-                option.value = p.page;
+                option.value = pageNum;
                 option.textContent = `Стр. ${p.page}`;
                 pageSelect.appendChild(option);
-                pageSelect.value = p.page;
               }
 
-              renderPage(p.page);
+              const hasErrors = (p.messages && p.messages.length > 0) || (p.highlights && p.highlights.length > 0);
+              if (hasErrors) {
+                pagesWithErrors.add(Number(p.page)); // Сохраняем как число для сортировки
+                updateErrorTracker();
+              }
+
+
+              // ✅ Автопереключение только при старте нового документа
+              const isNewDoc = activeDocIdx !== lastSwitchedDocIdx;
+              const isFirstPageEver = Object.keys(pageMap).length === 1;
+
+              if (isFirstPageEver || isNewDoc) {
+                pageSelect.value = pageNum;
+                renderPage(pageNum);
+                lastSwitchedDocIdx = activeDocIdx; // Запоминаем, что уже показали этот док
+              }
             }
 
 
-                        else if (msg.type === 'formula_errors') {
+            else if (msg.type === 'formula_errors') {
               // msg.data приходит как { "pages": [ {...}, {...} ] }
               const pagesArray = msg.data?.pages || []; 
               

@@ -196,10 +196,21 @@ def _build_validation_view(
         p["messages"].append(message)
 
     # Обработка ошибок формул
+    # for err in formula_result.get("errors", []) or []:
+    #     if err is None:
+    #         continue
+    #     page = int(err.get("page") or 0)
+    #     if page <= 0:
+    #         continue
     for err in formula_result.get("errors", []) or []:
         if err is None:
             continue
-        page = int(err.get("page") or 0)
+        page_raw = err.get("page")
+        # ✅ Безопасное приведение: '?' → 0, "1" → 1, 1 → 1
+        try:
+            page = int(page_raw) if page_raw is not None and str(page_raw).isdigit() else 0
+        except (ValueError, TypeError):
+            page = 0
         if page <= 0:
             continue
         p = ensure_page(page)
