@@ -154,11 +154,14 @@
         const nh = img.naturalHeight || 1;
         (pg.highlights || []).forEach(h => {
           const div = document.createElement('div');
-          div.className = `box ${h.kind || ''}`;
+          const lvl = Math.max(1, Math.min(5, h.severity || 3));
+          div.className = `box level-${lvl}`;
+          
           div.style.left = `${((h.x || 0) / nw) * 100}%`;
           div.style.top = `${((h.y || 0) / nh) * 100}%`;
           div.style.width = `${((h.w || 0) / nw) * 100}%`;
           div.style.height = `${((h.h || 0) / nh) * 100}%`;
+          
           if (h.label) {
             const label = document.createElement('div');
             label.className = 'box-label';

@@ -32,6 +32,7 @@ def _build_highlights_for_discrepancy(
         coords = _normalize_coords(qr)
         highlights.append({
             "kind": "qr",
+            "severity": d.get("severity", 3),  # ← Пробрасываем уровень
             "label": f"QR #{qr_idx or '?'}",
             **coords
         })
@@ -94,6 +95,7 @@ def _build_highlights_for_formula_error(err: dict, tables: list) -> dict | None:
 
     return {
         "kind": "formula",
+        "severity": err.get("severity", 3),  # ← Пробрасываем уровень
         "x": x_min,
         "y": y_min,
         "w": x_max - x_min,
