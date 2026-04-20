@@ -12,7 +12,9 @@
       <h1>Проверка платежных документов ЖКУ</h1>
 
       <div class="control-panel">
-        <input id="file" type="file" accept="application/pdf,.pdf" />
+        <button type="button" id="chooseFileBtn" class="btn btn-primary">Выберите файл</button>
+        <input id="file" type="file" accept="application/pdf,.pdf" style="display: none;" />
+        <span id="fileName" class="file-name">Файл не выбран</span>
 
         <label class="checkbox-label">
           <input id="use_gpu" type="checkbox" />
@@ -38,7 +40,7 @@
         <span id="statusText">Выберите файл для начала работы</span>
       </div>
       <div id="errorPagesTracker" style="display: none; margin: 10px 0; padding: 8px 12px; background: #fef3c7; border: 1px solid #f59e0b; border-radius: 6px; font-size: 14px; color: #92400e;">
-        ⚠️ Ошибки найдены на страницах: <span id="errorPagesList" style="font-weight: 600;">—</span>
+         ⚠️ Ошибки найдены на страницах: <span id="errorPagesList" style="font-weight: 600;">—</span>
       </div>
 
       <!-- Область просмотра -->
@@ -65,6 +67,24 @@
     const btn = document.getElementById('btn');
     const fileEl = document.getElementById('file');
     const gpuEl = document.getElementById('use_gpu');
+    const fileNameEl = document.getElementById('fileName');
+    const chooseFileBtn = document.getElementById('chooseFileBtn');
+
+
+    chooseFileBtn.addEventListener('click', () => fileEl.click());
+    fileEl.addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (file) {
+        fileNameEl.textContent = file.name;
+        fileNameEl.title = file.name; // tooltip для длинных имён
+      } else {
+        fileNameEl.textContent = 'Файл не выбран';
+      }
+    });
+
+
+
+
     // const out = document.getElementById('out'); <-- УДАЛЕНО
     const pageSelect = document.getElementById('pageSelect');
     const viewer = document.getElementById('viewer');
@@ -174,6 +194,7 @@
 
       btn.disabled = true;
       fileEl.disabled = true;
+      chooseFileBtn.disabled = true; 
       viewer.style.display = 'block';
       pageMap = {};
       pageSelect.innerHTML = '';
@@ -223,7 +244,7 @@
               if (!pageSelect.querySelector(`option[value="${pageNum}"]`)) {
                 const option = document.createElement('option');
                 option.value = pageNum;
-                option.textContent = `Стр. ${p.page}`;
+                option.textContent = `Страница ${p.page}`;
                 pageSelect.appendChild(option);
               }
 
@@ -275,9 +296,10 @@
 
 
             else if (msg.type === 'complete') {
-              setStatus("🎉 Все страницы обработаны! Отчет готов.", "success", "🏆");
+              setStatus("Все страницы обработаны! Отчет готов.", "success", "✅");
               btn.disabled = false;
               fileEl.disabled = false;
+              chooseFileBtn.disabled = false; 
               if (msg.report_url) {
                 reportLink.href = msg.report_url;
                 reportLink.style.display = 'inline-block';
@@ -301,6 +323,7 @@
         alert('Ошибка: ' + e.message);
         btn.disabled = false;
         fileEl.disabled = false;
+        chooseFileBtn.disabled = false; 
       }
     });
 

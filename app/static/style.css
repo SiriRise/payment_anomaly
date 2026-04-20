@@ -331,3 +331,30 @@ h1 {
   50% { opacity: 1; }
   100% { opacity: 0.6; }
 }
+
+
+.file-input-wrapper {
+  position: relative;
+  display: inline-block;
+  margin-right: 10px;
+}
+.file-input-wrapper input[type="file"] {
+  position: absolute;
+  left: 0;
+  top: 0;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+.file-name {
+  font-size: 14px;
+  color: #6b7280;
+  margin-left: 8px;
+  vertical-align: middle;
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: inline-block;
+}
