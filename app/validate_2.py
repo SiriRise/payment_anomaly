@@ -1,10 +1,6 @@
 import re
 import sys
-import datetime
 from collections import defaultdict
-from docx import Document
-from docx.shared import RGBColor
-from docx.enum.text import WD_ALIGN_PARAGRAPH
 
 from state import DocProcessingState
 
@@ -60,39 +56,22 @@ def parse_number(text, col_num=None,max_col = None):
         return None
 
     try:
-        # cleaned = str(text).strip().replace(' ', '').replace(',', '.')
-        #
-        # cleaned = re.sub(r'[^\d.\-]', '', cleaned)
         cleaned = str(text).strip()
 
         if ' ' in cleaned:
             parts = cleaned.split()
             if len(parts) >= 2:
-                # Проверяем, что первая часть - это индекс (целое число)
+
                 first_part = parts[0].strip()
                 last_part = parts[-1].strip()
 
-                # Если первая часть - целое число (индекс), а последняя содержит точку/запятую
-                # ИЛИ в исходной строке нет запятой перед пробелом
                 if first_part.isdigit() and ('.' in last_part or ',' in last_part):
                     cleaned = last_part
-                    #print(f"После извлечения последней части (индекс + значение): '{cleaned}'")
-                #else:
-                    # Иначе оставляем как есть (это одно число с пробелом внутри)
-                    #print("Пробел внутри числа, не извлекаем")
 
-            # ТЕПЕРЬ заменяем запятую на точку и удаляем пробелы
         cleaned = cleaned.replace(',', '.')
         cleaned = cleaned.replace(' ', '')
 
-        # Удаляем всё, кроме цифр, точки и минуса
         cleaned = re.sub(r'[^\d.\-]', '', cleaned)
-
-
-        #print(f"После очистки: '{cleaned}'")
-
-
-
 
         if not cleaned or cleaned == '-' or cleaned == '.':
             return None
@@ -173,13 +152,12 @@ def check_table_formulas(tables: list, state: DocProcessingState) -> dict:
 
     for table in tables:
         page_raw = table.get('page')
-        # ✅ Гарантируем, что page_num — всегда int
         try:
             page_num = int(page_raw) if page_raw is not None and str(page_raw).isdigit() else 0
         except (ValueError, TypeError):
             page_num = 0
         if page_num <= 0:
-            continue  # Пропускаем строки без валидной страницы
+            continue
         table_idx = table.get('table_idx', '?')
         cells = table.get('cells_data', [])
 
@@ -198,14 +176,12 @@ def check_table_formulas(tables: list, state: DocProcessingState) -> dict:
 
         for r_num, row_cells in sorted(rows.items()):
 
-
             max_col = 0
             for cell in row_cells:
                 col = cell.get('col_num', 0)
                 if col > max_col:
                     max_col = col
 
-            # Теперь парсим все ячейки, зная настоящий max_col
             row_values = {}
             for cell in row_cells:
                 col = cell.get('col_num', 0)
@@ -234,12 +210,9 @@ def check_table_formulas(tables: list, state: DocProcessingState) -> dict:
             c13 = row_values.get(13)
             c14 = row_values.get(14)
 
-
-
             c1_str = c1.lower() if isinstance(c1, str) else ""
 
             if "всего:" in c1_str:
-                # 👉 Это ФИНАЛЬНЫЙ итог документа.
                 target_val = c14 if c14 is not None else (c9 if c9 is not None else c3)
                 doc_context["pending_totals"].append({
                     "page": page_num, "table_idx": table_idx, "row": r_num,
@@ -250,19 +223,12 @@ def check_table_formulas(tables: list, state: DocProcessingState) -> dict:
                 continue
 
             if c1_str and (c1_str == "итого:" or "сумма к оплате" in c1_str):
-                # 👉 Это промежуточные итоги. ИМЕННО ИХ НАКАПЛИВАЕМ.
                 if c9 is not None:
                     doc_context["sumITOG"] += c9
                 elif c3 is not None:
                     doc_context["sumITOG"] += c3
 
-
-
-
-
-
             if max_col == 15:
-
 
                 row_errors = []
 
@@ -305,7 +271,7 @@ def check_table_formulas(tables: list, state: DocProcessingState) -> dict:
                             "actual": c14,
                             "diff": None
                         })
-                        continue
+
 
                     elif c13 > 0:
                         calc = c10 + (c13 or 0)
@@ -333,7 +299,7 @@ def check_table_formulas(tables: list, state: DocProcessingState) -> dict:
                     doc_context["stats"]["rows_checked"] += 1
 
             if max_col == 10:
-                print(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10)
+                #print(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10)
 
                 row_errors = []
 
@@ -445,32 +411,29 @@ def check_table_formulas(tables: list, state: DocProcessingState) -> dict:
                     })
                 else:
                     doc_context["stats"]["rows_checked"] += 1
-    print(
-        f"[CTX] doc_idx={tables[0].get('doc_idx') if tables else '?'} | sumITOG={doc_context['sumITOG']:.2f} | pending={(doc_context['pending_totals'])}")
+    #print(
+        #f"[CTX] doc_idx={tables[0].get('doc_idx') if tables else '?'} | sumITOG={doc_context['sumITOG']:.2f} | pending={(doc_context['pending_totals'])}")
 
     state.sum_itog = doc_context["sumITOG"]
     state.pending_totals = doc_context["pending_totals"]
     state.errors = doc_context["errors"]
     state.stats = doc_context["stats"]
-
     return doc_context
 
 
 def finalize_formula_validation(doc_context: dict) -> list:
     total_sum = doc_context["sumITOG"]
-    print(f"[FINALIZE] sumITOG={doc_context['sumITOG']:.2f} | checking {(doc_context['pending_totals'])} pending totals")
     late_errors = []
-
     for item in doc_context["pending_totals"]:
         target_val = item.get("target_val")
 
         if target_val is not None and abs(total_sum - target_val) > 0.50:
             err = {
                 "table_idx": item["table_idx"],
-                "page": int(item["page"]) if str(item.get("page", "")).isdigit() else 0,
+                "page": item["page"],
                 "row": item["row"],
                 "errors": [{
-                    "formula": f"Итого ≠ Сумма по всем страницам ({total_sum:.2f})",
+                    "formula": f"Итого ≠ Сумма по всем страницам",
                     "expected": total_sum,
                     "actual": target_val,
                     "diff": abs(total_sum - target_val)
@@ -548,12 +511,12 @@ def find_best_table_match(tables: list, qr: dict):
 
 
 def validate_qr_vs_tables(data):
-    print("[DEBUG] Запуск validate_qr_vs_tables...")
+    #print("[DEBUG] Запуск validate_qr_vs_tables...")
     tables = data['ner'].get('tables', [])
     qr_codes = data['ner'].get('qr_codes', [])
     headers = data['ner'].get('headers', [])
 
-    print(f"[DEBUG] Найдено: таблиц={len(tables)}, QR={len(qr_codes)}, шапок={len(headers)}")
+    #print(f"[DEBUG] Найдено: таблиц={len(tables)}, QR={len(qr_codes)}, шапок={len(headers)}")
 
     if not qr_codes or not tables:
         return [], {"matched": 0, "mismatches": 0, "no_match": 0}
@@ -580,7 +543,7 @@ def validate_qr_vs_tables(data):
         page = header.get("page")
         entities = header.get("extracted_entities", {})
         missing = [f for f in required_header_fields if not _normalize_val(entities.get(f))]
-        print(missing)
+        #print(missing)
         if missing:
             discrepancies.append({
                 "doc_idx": doc_idx, "page": page, "qr_idx": None,
@@ -613,7 +576,7 @@ def validate_qr_vs_tables(data):
             h_owner = _normalize_val(h_ent.get("owner"))
 
             qr_address = _normalize_val(qr.get("payerAddress"))
-            print(qr_address)
+            #print(qr_address)
             qr_owner_parts = [
                 _normalize_val(qr.get('lastName')),
                 _normalize_val(qr.get('firstName')),
@@ -621,7 +584,7 @@ def validate_qr_vs_tables(data):
             ]
 
             qr_owner = " ".join(filter(None, qr_owner_parts)).strip() or None
-            print(qr_owner)
+            #print(qr_owner)
 
             if h_address and qr_address:
                 if _normalize_for_compare(h_address) != _normalize_for_compare(qr_address):
@@ -633,7 +596,7 @@ def validate_qr_vs_tables(data):
                     stats["header_vs_qr_mismatch"] += 1
 
             elif bool(h_address) != bool(qr_address):
-                print("нет адресса в шапке")
+                #print("нет адресса в шапке")
                 discrepancies.append({
                     "qr_idx": qr_idx, "doc_idx": doc_idx, "page": page,
                     "type": "Адрес найден только в одном источнике",
@@ -643,22 +606,13 @@ def validate_qr_vs_tables(data):
 
             if h_owner and qr_owner:
                 if not _names_match(h_owner, qr_owner):
-                    print("нет владельца")
+                    #print("нет владельца")
                     discrepancies.append({
                         "qr_idx": qr_idx, "doc_idx": doc_idx, "page": page,
                         "type": "Несовпадение ФИО владельца (Шапка vs QR)",
                         "header_val": h_owner, "qr_val": qr_owner
                     })
                     stats["header_vs_qr_mismatch"] += 1
-
-            # elif bool(h_owner) != bool(qr_owner):
-            #     print("нет владельца в шапке")
-            #     discrepancies.append({
-            #         "qr_idx": qr_idx, "doc_idx": doc_idx, "page": page,
-            #         "type": "ФИО владельца найдено только в одном источнике",
-            #         "header_val": h_owner, "qr_val": qr_owner
-            #     })
-            #     stats["header_vs_qr_mismatch"] += 1
 
         doc_tables = tables_by_doc.get(doc_idx, [])
         if not doc_tables:
@@ -752,131 +706,3 @@ def validate_qr_vs_tables(data):
             stats["matched"] += 1
 
     return discrepancies, stats
-
-
-def save_report_to_docx(discrepancies: list, qr_stats: dict, formula_result: dict,
-                        filename: str = "reconciliation_report.docx"):
-    try:
-        doc = Document()
-        title = doc.add_heading('Отчет о проверке документов', 0)
-        title.alignment = WD_ALIGN_PARAGRAPH.CENTER
-
-        doc.add_paragraph(f"Дата: {datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
-
-        doc.add_heading('1. Сверка реквизитов QR, шапки и таблиц', level=1)
-        p_stats = doc.add_paragraph()
-        p_stats.add_run("Статистика: ").bold = True
-        p_stats.add_run(f"Всего QR: {sum(qr_stats.values())}, ")
-        p_stats.add_run(f"OK: {qr_stats['matched']}, ").font.color.rgb = RGBColor(0, 128, 0)
-        p_stats.add_run(f"Ошибки рек.: {qr_stats['mismatches']}").font.color.rgb = RGBColor(255, 0, 0)
-        if qr_stats.get('no_match'):
-            p_stats.add_run(f", Не найдено таблиц: {qr_stats['no_match']}")
-        if qr_stats.get('header_vs_qr_mismatch'):
-            p_stats.add_run(f", Шапка↔QR: {qr_stats['header_vs_qr_mismatch']}").font.color.rgb = RGBColor(204, 153, 0)
-        if qr_stats.get('header_missing_fields'):
-            p_stats.add_run(f", Пропуски шапки: {qr_stats['header_missing_fields']}").font.color.rgb = RGBColor(192, 0,
-                                                                                                                0)
-
-        if not discrepancies:
-            doc.add_paragraph("Ошибок сверки не найдено.").runs[0].font.color.rgb = RGBColor(0, 128, 0)
-        else:
-            doc.add_heading('Детализация ошибок сверки', level=2)
-            for i, err in enumerate(discrepancies, 1):
-                err_type = err.get("type", "Неизвестная ошибка")
-                doc.add_heading(f'Ошибка #{i}: {err_type}', level=3)
-                p = doc.add_paragraph()
-                p.add_run(f"QR ID: #{err.get('qr_idx', 'Н/Д')} (Doc: {err.get('doc_idx')}, Page: {err.get('page')})")
-
-                if err_type == "Отсутствуют обязательные поля в шапке":
-                    p = doc.add_paragraph()
-                    p.add_run("Отсутствующие поля:").bold = True
-                    doc.add_paragraph(", ".join(err.get("missing_fields", [])))
-                    continue
-                if err_type in ["Несовпадение адреса (Шапка vs QR)", "Адрес найден только в одном источнике"]:
-                    p = doc.add_paragraph()
-                    p.add_run("Адрес:").bold = True
-                    doc.add_paragraph(f"Шапка: {err.get('header_val', '—')}\nQR: {err.get('qr_val', '—')}")
-                    continue
-                if err_type in ["Несовпадение ФИО владельца (Шапка vs QR)",
-                                "ФИО владельца найдено только в одном источнике"]:
-                    p = doc.add_paragraph()
-                    p.add_run("Владелец:").bold = True
-                    doc.add_paragraph(f"Шапка: {err.get('header_val', '—')}\nQR: {err.get('qr_val', '—')}")
-                    continue
-
-                p = doc.add_paragraph()
-                p.add_run("Данные из QR:").bold = True
-                qr_d = err.get('qr_data', {})
-                tbl_qr = doc.add_table(rows=1, cols=2, style='Table Grid')
-                for fname, fval in [("ИНН", qr_d.get('inn')), ("КПП", qr_d.get('kpp')), ("БИК", qr_d.get('bik')),
-                                    ("Р/С", qr_d.get('rs')), ("ЛС (Purpose)", qr_d.get('ls'))]:
-                    row = tbl_qr.add_row().cells
-                    row[0].text = fname
-                    row[1].text = str(fval) if fval is not None else "—"
-
-                if err.get('table_data'):
-                    p = doc.add_paragraph()
-                    p.add_run("Данные из Таблицы:").bold = True
-                    tbl_d = err.get('table_data', {})
-                    tbl_table = doc.add_table(rows=1, cols=2, style='Table Grid')
-                    for fname, fval in [("ИНН", tbl_d.get('inn')), ("КПП", tbl_d.get('kpp')),
-                                        ("БИК", tbl_d.get('bik')), ("Р/С", tbl_d.get('rs'))]:
-                        row = tbl_table.add_row().cells
-                        row[0].text = fname
-                        row[1].text = str(fval) if fval is not None else "—"
-
-                header_ls = err.get('header_ls')
-                if header_ls is not None:
-                    doc.add_paragraph(f"Лицевой счет из Шапки: {header_ls}")
-
-                for field, tbl_val, qr_val in err.get('diffs', []):
-                    p_err = doc.add_paragraph(style='List Bullet')
-                    p_err.add_run(f"{field}: ").bold = True
-                    p_err.add_run(f"Таблица='{tbl_val}'  ≠  QR='{qr_val}'")
-
-                if err.get('ls_error'):
-                    ls_err = err['ls_error']
-                    p_ls = doc.add_paragraph(style='List Bullet')
-                    p_ls.add_run("Не совпадает Лицевой Счет: ").bold = True
-                    p_ls.add_run(f"Шапка='{ls_err['header_val']}', QR='{ls_err['qr_val']}'")
-
-                if err.get('details'):
-                    doc.add_paragraph(f"Примечание: {err['details']}")
-
-                doc.add_paragraph()  # отступ
-
-        doc.add_page_break()
-        doc.add_heading('2. Проверка арифметических формул в таблицах', level=1)
-        fstats = formula_result['stats']
-        p_f = doc.add_paragraph()
-        p_f.add_run("Статистика: ").bold = True
-        p_f.add_run(f"Таблиц проверено: {fstats['tables_checked']}, ")
-        p_f.add_run(f"Строк без ошибок: {fstats['rows_checked']}, ")
-        p_f.add_run(f"Найдено ошибок: {fstats['errors_count']}").font.color.rgb = RGBColor(255, 0, 0)
-
-        if fstats['errors_count'] == 0:
-            doc.add_paragraph("Все формулы сходятся.").runs[0].font.color.rgb = RGBColor(0, 128, 0)
-        else:
-            doc.add_heading('Детализация ошибок формул', level=2)
-            for err in formula_result['errors']:
-                doc.add_heading(f"Таблица {err['table_idx']} (стр. {err['page']}), строка {err['row']}", level=3)
-                vals = err['values']
-                tbl_vals = doc.add_table(rows=1, cols=2, style='Table Grid')
-                for k, v in vals.items():
-                    if v is not None:
-                        row = tbl_vals.add_row().cells
-                        row[0].text = k
-                        row[1].text = f"{v:.2f}"
-                for e in err['errors']:
-                    p_err = doc.add_paragraph(style='List Bullet')
-                    p_err.add_run(f"{e['formula']}: ").bold = True
-                    p_err.add_run(
-                        f"ожидалось {e['expected']:.2f}, получено {e['actual']:.2f} (разница {e['diff']:.2f})")
-
-        doc.save(filename)
-        return filename
-    except Exception as e:
-        import traceback
-        traceback.print_exc()
-        return None
-

@@ -18,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from ocr_extract import enrich_structures_with_ocr, get_easyocr_reader
-from validate_2 import validate_qr_vs_tables, save_report_to_docx, check_table_formulas, finalize_formula_validation
+from validate_2 import validate_qr_vs_tables, check_table_formulas, finalize_formula_validation
 from search_structure import process_pdf
 
 

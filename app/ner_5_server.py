@@ -274,7 +274,7 @@ def extract_entities_from_text(text: str, matcher: Matcher) -> dict:
                 if doc[i].text == ":":
                     if i + 1 < len(doc):
                         account = normalize_ls(doc[i + 1].text)
-                        print(f"{account:#^100}")
+                        #print(f"{account:#^100}")
                         result["ls_account"] = account
                         break
             continue
@@ -402,7 +402,7 @@ def ner_from_pages(pages: list[dict]) -> dict[str, Any]:
                     },
                 }
             )
-            print("----------", hdrs)
+            #print("----------", hdrs)
         # print(hdrs)
         for qi, qr in enumerate(item.get("qr_codes") or []):
             q = qr.get("data")

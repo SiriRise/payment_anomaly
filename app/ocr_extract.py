@@ -50,7 +50,7 @@ def extract_header_text(img_cv: np.ndarray, doc_info: dict[str, Any], *, reader:
     result = reader.readtext(header_crop, detail=0, min_size=1)
 
     text = " ".join(result) if result else ""
-    print(text+"\n")
+    #print(text+"\n")
     return {"full_text": text.strip()}
 
 
@@ -106,7 +106,7 @@ def extract_cell_text(img_cv: np.ndarray, abs_x: int, abs_y: int, w: int, h: int
 
         result = reader.readtext(cell_img, detail=0, min_size=2,paragraph=True)
         text = " ".join(result)
-        print(text)
+        #print(text)
 
     else:
 
