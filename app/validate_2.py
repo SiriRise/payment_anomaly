@@ -597,19 +597,6 @@ def validate_qr_vs_tables(data):
             })
             stats["header_vs_qr_mismatch"] += 1
 
-
-        # elif h_address is None and qr_address:
-        #     discrepancies.append({
-        #         "qr_idx": qr_idx, "doc_idx": doc_idx, "page": page,
-        #         "type": ERR_HEADER_MISSING,
-        #         "msg": "Шапка не содержит данные об адресе",
-        #         "header_val": h_address, "qr_val": qr_address,
-        #         "severity": 5
-        #
-        #     })
-        #     stats["header_vs_qr_mismatch"] += 1
-
-
         elif h_address is None and qr_address is None:
             discrepancies.append({
                 "qr_idx": qr_idx, "doc_idx": doc_idx, "page": page,
@@ -631,7 +618,6 @@ def validate_qr_vs_tables(data):
                 })
                 stats["header_vs_qr_mismatch"] += 1
 
-        doc_tables = tables_by_doc.get(doc_idx, [])
         if not doc_tables:
             discrepancies.append({
                 "doc_idx": doc_idx, "page": page,
