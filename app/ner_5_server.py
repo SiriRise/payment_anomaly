@@ -70,6 +70,7 @@ def parse_qr_gost(text: str | None) -> dict:
         "BIC": ("bik", True),
         "KPP": ("kpp", True),
         "PersonalAcc": ("rs_account", True),
+        "PersAcc": ("ls_account",True),
         "Sum": ("sum", False),
         "PaymPeriod": ("period", False),
         "Purpose": ("purpose", False),
