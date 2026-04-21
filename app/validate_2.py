@@ -540,7 +540,7 @@ def validate_qr_vs_tables(data):
         qr_kpp_raw = qr.get('kpp')
         qr_bik_raw = qr.get('bik')
         qr_rs_raw = qr.get('rs_account')
-        qr_purpose_ls = _normalize_val(qr.get('purpose'))
+        qr_ls_raw = _normalize_val(qr.get('ls_account'))
         qr_address = _normalize_val(qr.get("payerAddress"))
 
         qr_owner_parts = [
@@ -553,7 +553,7 @@ def validate_qr_vs_tables(data):
 
         qr_data = {
             "inn": qr_inn_raw, "kpp": qr_kpp_raw,
-            "bik": qr_bik_raw, "rs": qr_rs_raw, "ls": qr_purpose_ls,
+            "bik": qr_bik_raw, "rs": qr_rs_raw, "ls": qr_ls_raw,
             "payAd": qr_address, "owner": qr_owner, "sum": qr_sum
         }
 
@@ -645,12 +645,12 @@ def validate_qr_vs_tables(data):
 
 
 
-        if header_ls and qr_purpose_ls and header_ls.lower() != qr_purpose_ls.lower():
+        if header_ls and qr_ls_raw and header_ls.lower() != qr_rs_raw.lower():
             discrepancies.append({
                 "qr_idx": qr_idx, "doc_idx": doc_idx, "page": page,
                 "type": ERR_HEADER_QR_MISMATCH,  # Несовпадение данных в таблице и QR
-                "msg": f"Несовпадение Л/С в шапке и в QR \n Шапка: {header_ls} QR: {qr_purpose_ls}",
-                "header_val": header_ls, "qr_val": qr_purpose_ls,
+                "msg": f"Несовпадение Л/С в шапке и в QR\n Шапка: {header_ls} QR: {qr_rs_raw}",
+                "header_val": header_ls, "qr_val": qr_rs_raw,
                 "severity": 4,
             })
 
