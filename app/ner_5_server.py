@@ -296,7 +296,7 @@ def extract_entities_from_text(text: str, matcher: Matcher) -> dict:
             address_clean = address.rstrip(';,. ')
             result["address"] = address_clean
 
-        if rule_name == "INN_TAG" and len(clean_num) in (10, 12):
+        if rule_name == "INN_TAG":
             if "inn" not in result:
                 result["inn"] = clean_num
                 name_span = doc[:start]
@@ -305,15 +305,15 @@ def extract_entities_from_text(text: str, matcher: Matcher) -> dict:
                 if len(clean_name) > 3 and not re.match(r"^[\d\s]+$", clean_name):
                     result["org_name"] = clean_name
 
-        elif rule_name == "KPP_TAG" and len(clean_num) == 9:
+        elif rule_name == "KPP_TAG":
             if "kpp" not in result:
                 result["kpp"] = clean_num
 
-        elif rule_name == "BIK_TAG" and len(clean_num) == 9 and clean_num.startswith("04"):
+        elif rule_name == "BIK_TAG" and clean_num.startswith("04"):
             if "bik" not in result:
                 result["bik"] = clean_num
 
-        elif rule_name == "RS_TAG" and len(clean_num) == 20:
+        elif rule_name == "RS_TAG":
             if "rs_account" not in result:
                 result["rs_account"] = clean_num
 
