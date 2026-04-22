@@ -105,7 +105,7 @@ def create_requisites_matcher() -> Matcher:
                 {"LOWER": {"IN": inn_variants}},
                 {"IS_PUNCT": True, "OP": "*"},
                 {"IS_SPACE": True, "OP": "*"},
-                {"LIKE_NUM": True, "OP": "?"},
+                {"LIKE_NUM": True},
             ]
         ],
     )
@@ -118,7 +118,7 @@ def create_requisites_matcher() -> Matcher:
                 {"LOWER": {"IN": kpp_variants}},
                 {"IS_PUNCT": True, "OP": "*"},
                 {"IS_SPACE": True, "OP": "*"},
-                {"LIKE_NUM": True, "OP": "?"},
+                {"LIKE_NUM": True},
             ]
         ],
     )
@@ -131,7 +131,7 @@ def create_requisites_matcher() -> Matcher:
                 {"LOWER": {"IN": bik_variants}},
                 {"IS_PUNCT": True, "OP": "*"},
                 {"IS_SPACE": True, "OP": "*"},
-                {"LIKE_NUM": True, "OP": "?"},
+                {"LIKE_NUM": True},
             ]
         ],
     )
@@ -149,7 +149,7 @@ def create_requisites_matcher() -> Matcher:
                 {"LOWER": {"IN": rs_variants}},
                 {"IS_PUNCT": True, "OP": "*"},
                 {"IS_SPACE": True, "OP": "*"},
-                {"LIKE_NUM": True, "OP": "?"},
+                {"LIKE_NUM": True},
             ],
             [
                 {"LOWER": {"IN": ["р", "p"]}},
@@ -157,7 +157,7 @@ def create_requisites_matcher() -> Matcher:
                 {"LOWER": {"IN": ["сч", "c:", "c", "ic:", "ic"]}},
                 {"IS_PUNCT": True, "OP": "*"},
                 {"IS_SPACE": True, "OP": "*"},
-                {"LIKE_NUM": True, "OP": "?"},
+                {"LIKE_NUM": True},
 
             ],
         ],
