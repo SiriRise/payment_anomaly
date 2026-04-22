@@ -2,8 +2,6 @@ import re
 import sys
 from collections import defaultdict
 
-from traits.trait_types import false
-
 from state import DocProcessingState
 
 
@@ -395,6 +393,9 @@ def check_table_formulas(tables: list, state: DocProcessingState) -> dict:
     state.pending_totals = doc_context["pending_totals"]
     state.errors = doc_context["errors"]
     state.stats = doc_context["stats"]
+
+    print(doc_context)
+
     return doc_context
 
 
@@ -645,12 +646,12 @@ def validate_qr_vs_tables(data):
 
 
 
-        if header_ls and qr_ls_raw and header_ls.lower() != qr_rs_raw.lower():
+        if header_ls and qr_ls_raw and header_ls.lower() != qr_ls_raw.lower():
             discrepancies.append({
                 "qr_idx": qr_idx, "doc_idx": doc_idx, "page": page,
                 "type": ERR_HEADER_QR_MISMATCH,  # Несовпадение данных в таблице и QR
-                "msg": f"Несовпадение Л/С в шапке и в QR\n Шапка: {header_ls} QR: {qr_rs_raw}",
-                "header_val": header_ls, "qr_val": qr_rs_raw,
+                "msg": f"Несовпадение Л/С в шапке и в QR\n Шапка: {header_ls} QR: {qr_ls_raw}",
+                "header_val": header_ls, "qr_val": qr_ls_raw,
                 "severity": 4,
             })
 
