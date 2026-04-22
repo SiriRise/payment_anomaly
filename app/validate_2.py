@@ -15,6 +15,7 @@ ERR_NO_TABLE_MATCH = "no_table_match"               # Таблица не най
 ERR_TABLE_MISSING = "table_missing_fields"          # Нет обязательных полей в таблице
 ERR_QR_MISSING = "qr_missing_fields"                # Нет обязательных полей в QR
 ERR_DATA_MISSING = "data_missing_field"             # Данных нет в документе
+ERR_FORMULA = "formula_mismatch"                    # Ошибка в формулах
 
 
 
@@ -232,53 +233,67 @@ def check_table_formulas(tables: list, state: DocProcessingState) -> dict:
 
                 if c7 is not None and c3 is not None and c5 is not None:
                     calc = (c3 or 0) * (c5 or 0) * (c6 or 1)
-                    if abs(calc - (c7 or 0)) > 0.50:
+                    diff = abs(calc - c7)
+                    if diff > 0.50:
                         row_errors.append({
-                            "formula": "C7 = C3 * C5 * C6",
+                            "type": ERR_FORMULA,
+                            "msg": "Не сходится формула: 7 = 3 * 5 * 6",
                             "expected": calc,
-                            "actual": (c7 or 0),
-                            "diff": abs(calc - (c7 or 0))
+                            "actual": c7,
+                            "diff": diff,
+                            "severity": 4
                         })
 
                 if c7 is not None and c10 is not None:
                     calc = (c7 or 0) + (c8 or 0) - (c9 or 0)
-                    if abs(calc - c10) > 0.50:
+                    diff = abs(calc - c10)
+                    if diff > 0.50:
                         row_errors.append({
-                            "formula": "C10 = C7 + C8 - C9",
+                            "type": ERR_FORMULA,
+                            "msg": "Не сходится формула: 10 = 7 + 8 - 9",
                             "expected": calc,
                             "actual": c10,
-                            "diff": abs(calc - c10)
+                            "diff": diff,
+                            "severity": 4
                         })
 
                 if c11 is not None and c12 is not None and c13 is not None:
                     calc = (c11 or 0) - (c12 or 0)
-                    if abs(calc - c13) > 0.50:
+                    diff = abs(calc - c13)
+                    if diff > 0.50:
                         row_errors.append({
-                            "formula": "C13 = C11 - C12",
+                            "type": ERR_FORMULA,
+                            "msg": "Не сходится формула: 13 = 11 - 12",
                             "expected": calc,
                             "actual": c13,
-                            "diff": abs(calc - c13)
+                            "diff": diff,
+                            "severity": 4
                         })
 
                 if c10 is not None and c14 is not None and c13 is not None:
                     if c13 < 0 and c14!=0:
 
                         row_errors.append({
-                            "formula": "C13 отрицательное С14 должно быть 0",
-                            "expected": c14,
+                            "type": ERR_FORMULA,
+                            "msg": "13 отрицательное 14 должно быть 0",
+                            "expected": 0,
                             "actual": c14,
-                            "diff": None
+                            "diff": None,
+                            "severity": 4
                         })
 
 
                     elif c13 > 0:
                         calc = c10 + (c13 or 0)
-                        if abs(calc - c14) > 0.50:
+                        diff = abs(calc - c14)
+                        if diff > 0.50:
                             row_errors.append({
-                                "formula": "C14 = C10 + C13",
+                                "type": ERR_FORMULA,
+                                "msg": "Не сходится формула: 14 = 10 + 13",
                                 "expected": calc,
                                 "actual": c14,
-                                "diff": abs(calc - c14)
+                                "diff": diff,
+                                "severity": 4
                             })
 
                 if row_errors:
@@ -296,42 +311,54 @@ def check_table_formulas(tables: list, state: DocProcessingState) -> dict:
 
                 if c5 is not None and c2 is not None and c3 is not None:
                     calc = (c2 or 0) + (c3 or 0) + (c4 or 0)
-                    if abs(calc - c5) > 0.50:
+                    diff = abs(calc - c5)
+                    if diff > 0.50:
                         row_errors.append({
-                            "formula": "C5 = C2 + C3 + C4",
+                            "type": ERR_FORMULA,
+                            "msg": "Не сходится формула: 10 = 7 + 8 - 9",
                             "expected": calc,
                             "actual": c5,
-                            "diff": abs(calc - c5)
+                            "diff": diff,
+                            "severity": 4
                         })
 
                 if c8 is not None and c7 is not None and c6 is not None:
                     calc = (c6 or 0) - (c7 or 0)
-                    if abs(calc - c8) > 0.50:
+                    diff = abs(calc - c8)
+                    if diff > 0.50:
                         row_errors.append({
-                            "formula": "C8 = C6 - C7",
+                            "type": ERR_FORMULA,
+                            "msg": "Не сходится формула: 13 = 11 - 12",
                             "expected": calc,
                             "actual": c8,
-                            "diff": abs(calc - c8)
+                            "diff": diff,
+                            "severity": 4
                         })
 
                 if c5 is not None and c9 is not None and c8 is not None:
                     if c1.lower() != "итого:":
                         if c8 < 0 and c9!=0:
                             row_errors.append({
-                                "formula": "C8 отрицательное С9 должно быть 0",
-                                "expected": c9,
+                                "type": ERR_FORMULA,
+                                "msg": "13 отрицательное 14 должно быть 0",
+                                "expected": 0,
                                 "actual": c9,
-                                "diff": None
+                                "diff": None,
+                                "severity": 4
+
+
                             })
-                            continue
                         else:
                             calc = (c5 or 0) + (c8 or 0)
-                            if abs(calc - c9) > 0.50:
+                            diff = abs(calc - c9)
+                            if diff > 0.50:
                                 row_errors.append({
-                                    "formula": "C9 = C5 + C8",
+                                    "type": ERR_FORMULA,
+                                    "msg": "Не сходится формула: 14 = 10 + 13",
                                     "expected": calc,
                                     "actual": c9,
-                                    "diff": abs(calc - c9)
+                                    "diff": diff,
+                                    "severity": 4
                                 })
 
                 if row_errors:
@@ -351,32 +378,41 @@ def check_table_formulas(tables: list, state: DocProcessingState) -> dict:
                     if c3 == 0 or c4 == 0 or c3 is None or c4 is None or c6 is not None:
                         if c6 is not None and c7 is not None and c8 is not None and c9 is not None:
                             calc = c6 - c7 - c8 - c9
-                            if abs(calc - c11) > 0.50:
+                            diff = abs(calc - c11)
+                            if diff > 0.50:
                                 row_errors.append({
-                                    "formula": "C11 = C6 - C7 - C8 - C9",
+                                    "type": ERR_FORMULA,
+                                    "msg": "Не сходится формула: 11 = 6 - 7 - 8 - 9",
                                     "expected": calc,
                                     "actual": c11,
-                                    "diff": abs(calc - c11)
+                                    "diff": diff,
+                                    "severity": 4
                                 })
 
                     else:
                         calc = c3 * c4
-                        if abs(calc - c11) > 0.50:
+                        diff = abs(calc - c11)
+                        if diff > 0.50:
                             row_errors.append({
-                                "formula": "C11 = C3 * C4",
+                                "type": ERR_FORMULA,
+                                "msg": "Не сходится формула: 11 = 3 * 4",
                                 "expected": calc,
                                 "actual": c11,
-                                "diff": abs(calc - c11)
+                                "diff": diff,
+                                "severity": 4
                             })
 
                 if c12 is not None and c11 is not None:
                     calc = c11 / c5 * c10
-                    if abs(calc - c12) > 0.50:
+                    diff = abs(calc - c12)
+                    if diff > 0.50:
                         row_errors.append({
-                            "formula": "C11 / C5 * C10",
+                            "type": ERR_FORMULA,
+                            "msg": "Не сходится формула: 12 = 11 / 5 * 10",
                             "expected": calc,
                             "actual": c12,
-                            "diff": abs(calc - c12)
+                            "diff": diff,
+                            "severity": 4
                         })
 
 
@@ -405,18 +441,20 @@ def finalize_formula_validation(doc_context: dict) -> list:
     for item in doc_context["pending_totals"]:
         target_val = item.get("target_val")
 
-        if target_val is not None and abs(total_sum - target_val) > 0.50:
+        diff = abs(total_sum - target_val)
+        if target_val is not None and diff > 0.50:
             err = {
                 "table_idx": item["table_idx"],
                 "page": item["page"],
                 "row": item["row"],
                 "errors": [{
-                    "formula": f"Итого ≠ Сумма по всем страницам",
+                    "type": ERR_FORMULA,
+                    "msg": "Сумма по всем таблицам не сходится",
                     "expected": total_sum,
                     "actual": target_val,
-                    "diff": abs(total_sum - target_val)
+                    "diff": diff,
+                    "severity": 4
                 }],
-                # "values": item["values"]
             }
             doc_context["errors"].append(err)
             doc_context["stats"]["errors_count"] += 1
@@ -672,10 +710,6 @@ def validate_qr_vs_tables(data):
 
         incomplete_table_requisites = bool(present_req) and bool(missing_req)
 
-
-        #has_errors = bool(diffs) or bool(missing_from_table) or incomplete_table_requisites
-
-        #if has_errors:
         has_any_mismatch = False
 
         if diffs:
