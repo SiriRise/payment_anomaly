@@ -18,7 +18,9 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from ocr_extract import enrich_structures_with_ocr, get_easyocr_reader
-from validate_2 import validate_qr_vs_tables, check_table_formulas, finalize_formula_validation
+#from validate_2 import validate_qr_vs_tables, check_table_formulas, finalize_formula_validation
+# Импортируем оркестратор вместо старой монолитной функции
+from validate_3 import run_full_validation, check_table_formulas, finalize_formula_validation
 from search_structure import process_pdf
 
 
@@ -212,7 +214,7 @@ def process_single_page(
         "qr_codes": ner_page.get("qr_codes", []),
         "headers": [state.header] if state.header else []
     }
-    discrepancies, _ = validate_qr_vs_tables({"ner": page_ner_for_validation})
+    discrepancies, _ = run_full_validation({"ner": page_ner_for_validation})
     state.add_tables(ner_page.get("tables", []))
 
     # 3. Формулы + трекинг страницы с итогом
