@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -260,5 +261,10 @@ def enrich_structures_with_ocr(structures: list[dict[str, Any]], images_folder: 
                     doc_info["tables"][t_idx] = new_table
 
             all_results.append(doc_info)
+    json_string = json.dumps(all_results)
+
+    # Записываем строку в файл
+    with open('data2.json', 'w', encoding='utf-8') as f:
+        f.write(json_string)
 
     return all_results
