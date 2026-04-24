@@ -340,7 +340,7 @@ def iter_cells(table: dict):
                 yield cell, rn
 
 
-def _table_record(table: dict, page: int, doc_idx: int, matcher: Matcher) -> dict:
+def table_record(table: dict, page: int, doc_idx: int, matcher: Matcher) -> dict:
     texts = []
     cells_data = []
 
@@ -353,6 +353,7 @@ def _table_record(table: dict, page: int, doc_idx: int, matcher: Matcher) -> dic
             "cell_idx": cell.get("cell_idx", 0),
             "row_num": rn,
             "col_num": cell.get("col_num", 0),
+            "colspan": cell.get("colspan", 1),
             "text": ct,
             "coords": {
                 "x": cell.get("abs_x", 0),
@@ -424,6 +425,6 @@ def ner_from_pages(pages: list[dict]) -> dict[str, Any]:
             qrs.append(parsed)
 
         for t in item.get("tables") or []:
-            tbls.append(_table_record(t, p, di, matcher))
-
+            tbls.append(table_record(t, p, di, matcher))
+    print(tbls)
     return {"headers": hdrs, "tables": tbls, "qr_codes": qrs}
