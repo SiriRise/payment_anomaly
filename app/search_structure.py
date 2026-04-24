@@ -1,3 +1,5 @@
+from logging import DEBUG
+
 import fitz
 import cv2
 import numpy as np
@@ -133,20 +135,22 @@ def find_cells_in_table(table_img):
 
 
 def group_cells_by_rows(cells, row_threshold=15):
+    """Возвращает плоский список ячеек с row_num, col_num, cell_idx."""
     if not cells:
         return []
+
     cells_sorted = sorted(cells, key=lambda k: k['y'])
     rows = []
     current_row = [cells_sorted[0]]
+
     for i in range(1, len(cells_sorted)):
-        prev_cell = current_row[-1]
-        curr_cell = cells_sorted[i]
-        if abs(curr_cell['y'] - prev_cell['y']) <= row_threshold:
-            current_row.append(curr_cell)
+        if abs(cells_sorted[i]['y'] - current_row[-1]['y']) <= row_threshold:
+            current_row.append(cells_sorted[i])
         else:
             rows.append(current_row)
-            current_row = [curr_cell]
+            current_row = [cells_sorted[i]]
     rows.append(current_row)
+
     result = []
     cell_idx = 1
     for row_num, row in enumerate(rows, 1):
@@ -158,6 +162,109 @@ def group_cells_by_rows(cells, row_threshold=15):
             result.append(cell)
             cell_idx += 1
     return result
+
+
+def map_logical_columns(flat_cells, x_tolerance=12.0):
+    # 🛡️ Диагностика
+    if flat_cells and 'x' not in flat_cells[0]:
+        print(f"⚠️ ОЖИДАЛСЯ плоский список ячеек, но получил: {list(flat_cells[0].keys()) if flat_cells else 'пусто'}")
+        return flat_cells  # Или raise Exception для явного падения
+
+    # ... остальной код функции ...
+
+    # Группируем по строкам только для поиска эталона
+    rows_map = {}
+    for cell in flat_cells:
+        rows_map.setdefault(cell['row_num'], []).append(cell)
+
+    # Эталонная строка = самая «полная»
+    ref_cells = max(rows_map.values(), key=len)
+    ref_lefts = sorted([c['x'] for c in ref_cells])  # Левые края эталонных колонок
+
+    # Пересчитываем col_num для всех ячеек
+    for cell in flat_cells:
+        cx = cell['x']
+        right_edge = cx + cell['w']
+
+        # Находим ближайшую эталонную колонку
+        best_col = 1
+        min_dist = float('inf')
+        for idx, ref_x in enumerate(ref_lefts, 1):
+            dist = abs(cx - ref_x)
+            if dist < min_dist:
+                min_dist = dist
+                best_col = idx
+        cell['col_num'] = best_col
+
+        # Считаем colspan (сколько эталонных колонок попадает в ширину ячейки)
+        span = sum(1 for ref_x in ref_lefts
+                   if ref_x >= cx - x_tolerance and ref_x <= right_edge + x_tolerance)
+        cell['colspan'] = max(1, span)
+
+    return flat_cells
+
+
+def draw_table_debug(table_img, rows, output_path, table_idx=0):
+    """Рисует отладочную визуализацию: сетка, col_num, colspan, проблемы."""
+    import cv2
+    import numpy as np
+
+    debug = table_img.copy()
+    h, w = debug.shape[:2]
+
+    # Цвета для разных col_num (циклически)
+    COLORS = [
+        (255, 0, 0), (0, 255, 0), (0, 0, 255), (255, 255, 0),
+        (255, 0, 255), (0, 255, 255), (128, 0, 255), (0, 128, 255),
+        (255, 128, 0), (128, 255, 0), (128, 0, 128), (0, 128, 128),
+        (255, 165, 0), (165, 42, 42), (128, 128, 128)
+    ]
+
+    # 1️⃣ Рисуем ячейки с подписями
+    for row in rows:
+        for cell in row['cells']:
+            x, y, cw, ch = cell['x'], cell['y'], cell['w'], cell['h']
+            col = cell.get('col_num', 0)
+            span = cell.get('colspan', 1)
+
+            # Цвет рамки по col_num
+            color = COLORS[(col - 1) % len(COLORS)] if col > 0 else (128, 128, 128)
+            thickness = 2 if span > 1 else 1  # Жирная рамка для объединённых
+
+            cv2.rectangle(debug, (x, y), (x + cw, y + ch), color, thickness)
+
+            # Подпись: "кол:спэн"
+            label = f"{col}:{span}" if span > 1 else f"{col}"
+            cv2.putText(debug, label, (x + 3, y + 15),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.4, color, 1)
+
+    # 2️⃣ Рисуем эталонные колонки (пунктиром по первой строке)
+    if rows:
+        ref_cells = sorted(rows[0]['cells'], key=lambda c: c['x'])
+        for i, cell in enumerate(ref_cells, 1):
+            cx = cell['x'] + cell['w'] // 2
+            cv2.line(debug, (cx, 0), (cx, h), (200, 200, 200), 1, cv2.LINE_AA)
+            if i <= 5:  # Подписи только для первых 5 колонок
+                cv2.putText(debug, f"↑{i}", (cx - 8, 12),
+                            cv2.FONT_HERSHEY_SIMPLEX, 0.35, (200, 200, 200), 1)
+
+    # 3️⃣ Заголовок с инфо
+    max_col = max((c.get('col_num', 0) + c.get('colspan', 1) - 1
+                   for r in rows for c in r['cells']), default=0)
+    cv2.putText(debug, f"Table #{table_idx} | MaxCol: {max_col} | Rows: {len(rows)}",
+                (10, 25), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
+
+    # 4️⃣ Легенда в углу
+    legend_y = h - 10
+    cv2.putText(debug, "Legend: [col:span] | Gray=grid | Thick=merged",
+                (10, legend_y), cv2.FONT_HERSHEY_SIMPLEX, 0.35, (180, 180, 180), 1)
+
+    cv2.imwrite(output_path, debug)
+    print(f"💾 Debug saved: {output_path}")
+
+
+
+
 
 
 def process_pdf(pdf_path: str, output_dir: Path, job_id: str):
@@ -212,6 +319,24 @@ def process_pdf(pdf_path: str, output_dir: Path, job_id: str):
             print(f"ТАБЛИЦА {table_idx}")
             table_img = img_cv[y:y + h, x:x + w]
             cells = find_cells_in_table(table_img)
+
+
+
+            # ✅ Применяем координатный маппинг (обновляет col_num на основе x-координат)
+            cells = map_logical_columns(cells, x_tolerance=12.0)
+
+            # ✅ Отладочная визуализация (если нужно)
+            DEBUG_VIS = True
+            if DEBUG_VIS:
+                # Временная группировка только для отрисовки
+                from itertools import groupby
+                rows_for_debug = [
+                    {'row_num': k, 'cells': list(g)}
+                    for k, g in groupby(sorted(cells, key=lambda c: c['row_num']), key=lambda c: c['row_num'])
+                ]
+                debug_path = output_dir / f"debug_page{page_num}_table{table_idx}.jpg"
+                draw_table_debug(table_img, rows_for_debug, str(debug_path), table_idx)
+
             print(f"   Найдено ячеек: {len(cells)}")
 
             table_result = {
