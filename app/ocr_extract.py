@@ -177,7 +177,7 @@ def enrich_structures_with_ocr(structures: list[dict[str, Any]], images_folder: 
             doc_info["header"] = doc_headers.get(doc_idx, {})
 
         qr_codes = doc_info.get("qr_codes", []) or []
-        if isinstance(qr_codes, list) and qr_codes:
+        if qr_codes:
             new_qr_codes = []
             for i, qr_info in enumerate(qr_codes):
                 if not isinstance(qr_info, dict):

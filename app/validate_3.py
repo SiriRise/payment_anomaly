@@ -24,14 +24,14 @@ if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 
-def _normalize_val(val):
+def normalize_val(val):
     if val is None:
         return None
     s = str(val).strip()
     return s if s else None
 
 
-def _normalize_for_compare(text):
+def normalize_for_compare(text):
     if not text:
         return ""
 
@@ -46,9 +46,9 @@ def _normalize_for_compare(text):
     return text
 
 
-def _names_match(h_val, qr_val, min_overlap=0.5):
-    norm_h = _normalize_for_compare(h_val)
-    norm_qr = _normalize_for_compare(qr_val)
+def names_match(h_val, qr_val, min_overlap=0.5):
+    norm_h = normalize_for_compare(h_val)
+    norm_qr = normalize_for_compare(qr_val)
     if not norm_h or not norm_qr:
         return False
     if norm_h == norm_qr:
@@ -538,7 +538,7 @@ def validate_headers_completeness(headers: list[dict]) -> tuple[list[dict], dict
         doc_idx = header.get("doc_idx")
         page = header.get("page")
         entities = header.get("extracted_entities", {})
-        missing = [f for f in required_fields if not _normalize_val(entities.get(f))]
+        missing = [f for f in required_fields if not normalize_val(entities.get(f))]
 
         if missing:
             discrepancies.append({
@@ -564,7 +564,7 @@ def validate_qr_completeness(qr_codes: list[dict]) -> tuple[list[dict], dict]:
         doc_idx = qr.get("doc_idx")
         page = qr.get("page")
 
-        missing = [f for f in required_qr_fields if not _normalize_val(qr.get(f))]
+        missing = [f for f in required_qr_fields if not normalize_val(qr.get(f))]
         if missing:
             discrepancies.append({
                 "qr_idx": qr_idx, "doc_idx": doc_idx, "page": page,
@@ -586,7 +586,7 @@ def validate_tables_completeness(tables: list) -> tuple[list, dict]:
 
     for t in tables:
         entities = get_entities_from_table(t)
-        tbl_norm = {name: _normalize_val(entities.get(key)) for name, key in req_map.items()}
+        tbl_norm = {name: normalize_val(entities.get(key)) for name, key in req_map.items()}
 
         missing_req = [n for n, v in tbl_norm.items() if not v]
         present_req = [n for n, v in tbl_norm.items() if v]
@@ -628,19 +628,19 @@ def validate_header_qr_cross(headers: list[dict], qr_codes: list[dict]) -> tuple
             continue
 
         h_ent = header_obj.get("extracted_entities", {})
-        h_address = _normalize_val(h_ent.get("address"))
-        h_owner = _normalize_val(h_ent.get("owner"))
-        header_ls = _normalize_val(h_ent.get("ls_account"))
+        h_address = normalize_val(h_ent.get("address"))
+        h_owner = normalize_val(h_ent.get("owner"))
+        header_ls = normalize_val(h_ent.get("ls_account"))
 
-        qr_address = _normalize_val(qr.get("payerAddress"))
-        qr_ls_raw = _normalize_val(qr.get("ls_account"))
+        qr_address = normalize_val(qr.get("payerAddress"))
+        qr_ls_raw = normalize_val(qr.get("ls_account"))
 
-        qr_owner_parts = [_normalize_val(qr.get('lastName')), _normalize_val(qr.get('firstName')), _normalize_val(qr.get('middleName'))]
+        qr_owner_parts = [normalize_val(qr.get('lastName')), normalize_val(qr.get('firstName')), normalize_val(qr.get('middleName'))]
         qr_owner = " ".join(filter(None, qr_owner_parts)).strip() or None
 
         # Адрес
         if h_address and qr_address:
-            if _normalize_for_compare(h_address) != _normalize_for_compare(qr_address):
+            if normalize_for_compare(h_address) != normalize_for_compare(qr_address):
                 discrepancies.append({
                     "qr_idx": qr_idx, "doc_idx": doc_idx, "page": page,
                     "type": ERR_HEADER_QR_MISMATCH,
@@ -666,7 +666,7 @@ def validate_header_qr_cross(headers: list[dict], qr_codes: list[dict]) -> tuple
         #     stats["header_vs_qr_mismatch"] += 1
 
         # Владелец
-        if h_owner and qr_owner and not _names_match(h_owner, qr_owner):
+        if h_owner and qr_owner and not names_match(h_owner, qr_owner):
             discrepancies.append({
                 "qr_idx": qr_idx, "doc_idx": doc_idx, "page": page,
                 "type": ERR_HEADER_QR_MISMATCH,
@@ -708,9 +708,9 @@ def validate_qr_table_matching(qr_codes: list, tables: list) -> tuple[list, dict
         qr_data = {
             "inn": qr.get('inn'), "kpp": qr.get('kpp'),
             "bik": qr.get('bik'), "rs": qr.get('rs_account'),
-            "ls": _normalize_val(qr.get('ls_account')),
-            "payAd": _normalize_val(qr.get("payerAddress")),
-            "owner": " ".join(filter(None, [_normalize_val(qr.get(n)) for n in
+            "ls": normalize_val(qr.get('ls_account')),
+            "payAd": normalize_val(qr.get("payerAddress")),
+            "owner": " ".join(filter(None, [normalize_val(qr.get(n)) for n in
                                             ['lastName', 'firstName', 'middleName']])).strip() or None,
             "sum": qr.get('sum')
         }
@@ -742,9 +742,9 @@ def validate_qr_table_matching(qr_codes: list, tables: list) -> tuple[list, dict
             "bik": entities.get('bik'), "rs": entities.get('rs_account')
         }
 
-        # Только сверка значений QR ↔ Таблица
-        qr_norm = {name: _normalize_val(qr.get(key)) for name, key in req_map.items()}
-        tbl_norm = {name: _normalize_val(entities.get(key)) for name, key in req_map.items()}
+
+        qr_norm = {name: normalize_val(qr.get(key)) for name, key in req_map.items()}
+        tbl_norm = {name: normalize_val(entities.get(key)) for name, key in req_map.items()}
         diffs = [(n, tbl_norm[n], qr_norm[n]) for n in req_map if
                  qr_norm[n] and tbl_norm[n] and qr_norm[n] != tbl_norm[n]]
 
@@ -797,7 +797,7 @@ def run_full_validation(data: dict) -> tuple[list, dict]:
     all_discrepancies.extend(d)
     for k, v in s.items(): global_stats[k] = global_stats.get(k, 0) + v
 
-    # 5. Кросс-сверка QR ↔ Таблица (только матчинг + значения)
+    # 5. Кросс-сверка QR и Таблица (только матчинг + значения)
     d, s = validate_qr_table_matching(qr_codes, tables)
     all_discrepancies.extend(d)
     for k, v in s.items(): global_stats[k] = global_stats.get(k, 0) + v

@@ -95,9 +95,6 @@ def json_line(event_type: EventType, page: int = None, step: str = None, msg: st
     return json.dumps(payload) + "\n"
 
 
-
-
-
 def ensure_project_root() -> None:
     import sys
 
@@ -160,14 +157,9 @@ def run_extract(img_folder: str, structures: Any, *, use_gpu: bool) -> Any:
 
 
 def finalize_all_documents(state: DocProcessingState, job_id: str, image_version: str) -> list[dict]:
-    """Финализирует все документы: проверяет формулы, возвращает список payload для стрима"""
     payloads = []
-    # ✅ Финализируем только если есть реальные данные для проверки
-    # ✅ Финализируем только если state содержит данные реального документа
     if state.doc_idx > 0 and (state.pending_totals or state.tables_cache):
-        # ✅ Используем единый метод — меньше кода, нет риска забыть поле
         late_errors = finalize_formula_validation(state.to_validation_context())
-
         if late_errors and isinstance(late_errors, list) and len(late_errors) > 0:
             # ✅ Присваиваем doc_idx последнего документа
             for t in state.tables_cache:
@@ -179,13 +171,6 @@ def finalize_all_documents(state: DocProcessingState, job_id: str, image_version
                 job_id=job_id,
                 image_version=image_version
             )
-            # payloads.append({
-            #     "type": EventType.ERROR,
-            #     "kind": "formula",
-            #     "msg": "Ошибки в формулах при финализации",
-            #     "data": late_view
-            # })
-
             page_data = late_view.get("pages", [{}])[0]
             payloads.append({
                 "type": EventType.PAGE_RESULT,
