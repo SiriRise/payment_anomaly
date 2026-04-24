@@ -17,3 +17,4 @@
 /app/onnx_models/
 /app/test/
 /.venv1/
+app/data.json

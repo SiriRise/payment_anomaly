@@ -1,3 +1,4 @@
+import json
 from logging import DEBUG
 
 import fitz
@@ -358,6 +359,7 @@ def process_pdf(pdf_path: str, output_dir: Path, job_id: str):
                     row_result['cells'].append({
                         'cell_idx': cell['cell_idx'],
                         'col_num': cell['col_num'],
+                        'colspan': cell.get('colspan', 1),
                         'abs_x': abs_x,
                         'abs_y': abs_y,
                         'w': cell['w'],
@@ -368,6 +370,11 @@ def process_pdf(pdf_path: str, output_dir: Path, job_id: str):
                 table_result['rows'].append(row_result)
 
             page_results['tables'].append(table_result)
+        json_string = json.dumps(page_results)
+
+        # Записываем строку в файл
+        with open('data.json', 'w', encoding='utf-8') as f:
+            f.write(json_string)
 
         yield page_results
 
