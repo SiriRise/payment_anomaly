@@ -145,8 +145,6 @@ def extract_cell_text(img_cv: np.ndarray, abs_x: int, abs_y: int, w: int, h: int
     return text
 
 
-
-
 def enrich_structures_with_ocr(structures: list[dict[str, Any]], images_folder: str | Path = "output_images",
                                max_workers: int = 4, use_gpu: bool = True, ) -> list[dict[str, Any]]:
     images_folder = Path(images_folder)
