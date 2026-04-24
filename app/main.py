@@ -241,7 +241,7 @@ def process_single_page(
 
 
 
-def _flush_document_buffer(
+def flush_document_buffer(
     buffer: list[dict],
     state: DocProcessingState,
     job_id: str,
@@ -251,44 +251,6 @@ def _flush_document_buffer(
     if not buffer:
         return []
 
-    # # 1. Финализация формул
-    # late_errors = []
-    # if state.pending_totals:
-    #     late_errors = finalize_formula_validation(state.to_validation_context())
-    #
-    # # 2. Внедряем ошибки строго в нужную страницу
-    # # 2. Внедряем ошибки строго в нужную страницу
-    # if late_errors:
-    #     # 🔑 Берём страницу ИЗ pending_totals (там точный номер)
-    #     target_page = None
-    #     if state.pending_totals:
-    #         target_page = int(state.pending_totals[0].get("page", 0))
-    #
-    #     # Фолбэк: если pending_totals пуст (уже очищен), берём из первой ошибки
-    #     if target_page == 0 and late_errors:
-    #         err_page = late_errors[0].get("page")
-    #         target_page = int(err_page) if str(err_page).isdigit() else int(buffer[-1].get("page", 0))
-    #
-    #     # Финальный фолбэк: последняя страница документа
-    #     if target_page == 0:
-    #         target_page = int(buffer[-1].get("page", 0))
-    #     err_view = _build_validation_view(
-    #         ner_data={"tables": state.tables_cache},
-    #         discrepancies=[],
-    #         formula_result={"errors": late_errors, "stats": {}},
-    #         job_id=job_id,
-    #         image_version=image_version
-    #     )
-    #
-    #     logger.debug(f"💉 Внедряем итоговую ошибку в страницу #{target_page}")
-    #
-    #     for p in buffer:
-    #         # 🔑 Строгое сравнение через int
-    #         if int(p.get("page", 0)) == target_page:
-    #             for err_p in err_view.get("pages", []):
-    #                 p["highlights"].extend(err_p.get("highlights", []))
-    #                 p["messages"].extend(err_p.get("messages", []))
-    #             break  # Внедрили, выходим
     # 2. Внедряем ошибки строго в нужную страницу
     if state.pending_totals or state.tables_cache:
         # 🔑 СОХРАНЯЕМ target_page ДО вызова finalize_formula_validation!
@@ -328,9 +290,6 @@ def _flush_document_buffer(
     return [json_line(EventType.PAGE_RESULT, data=p) for p in buffer]
 
 
-
-
-
 def stream_pipeline(pdf_path: str, job_id: str, use_gpu: bool, report_filename: str):
     job_img_dir = get_job_images_dir(job_id)
     state = DocProcessingState()
@@ -346,20 +305,13 @@ def stream_pipeline(pdf_path: str, job_id: str, use_gpu: bool, report_filename: 
             if is_new and state.doc_idx > 0 and doc_buffer:
                 # ✅ Финализируем СТАРЫЙ документ ДО обработки новой страницы
                 logger.debug(f"📦 Документ #{state.doc_idx} закончился. Отправляем {len(doc_buffer)} страниц.")
-                for payload_json in _flush_document_buffer(doc_buffer, state, job_id, report_filename):
+                for payload_json in flush_document_buffer(doc_buffer, state, job_id, report_filename):
                     yield payload_json
                 doc_buffer.clear()
                 state.reset_for_new_doc(doc_idx)
             elif is_new and state.doc_idx == 0:
-                # Первый документ в файле
                 state.doc_idx = doc_idx
 
-
-
-
-
-
-            # 1. Статусы (новый формат)
             yield json_line(EventType.STATUS, page_num, "structure",
                             f"Документ #{doc_idx}, страница {page_num}: Поиск структур")
 
@@ -379,37 +331,12 @@ def stream_pipeline(pdf_path: str, job_id: str, use_gpu: bool, report_filename: 
             yield json_line(EventType.STATUS, page_num, "validation",
                             f"Документ #{doc_idx}, страница {page_num}: Валидация данных")
 
-            # # 2. Обработка и буферизация
-            # page_payload = process_single_page(
-            #     page_enriched, ner_page, state, job_id, report_filename
-            # )
-            # doc_buffer.append(page_payload)
-            #
-            # # 3. Если документ закончился → сбрасываем буфер на фронт
-            # # 3. Если документ закончился → сначала сброс state, потом отправка
-            # if is_new and state.doc_idx > 0:
-            #     # ✅ Сначала финализация и отправка старого документа
-            #     for payload_json in _flush_document_buffer(doc_buffer, state, job_id, report_filename):
-            #         yield payload_json
-            #     doc_buffer.clear()
-            #
-            #     # ✅ ТОЛЬКО ПОТОМ сброс state под новый документ
-            #     new_doc_idx = page_enriched.get("doc_idx", 0)
-            #     state.reset_for_new_doc(new_doc_idx)
-            #
-            # elif is_new and state.doc_idx == 0:
-            #     # Первый документ в файле
-            #     state.doc_idx = page_enriched.get("doc_idx", 0)
-
-
-            # Теперь обрабатываем страницу (state уже чистый для нового документа)
             page_payload = process_single_page(
                 page_enriched, ner_page, state, job_id, report_filename
             )
             doc_buffer.append(page_payload)
 
-        # Финализация последнего документа в файле
-        for payload_json in _flush_document_buffer(doc_buffer, state, job_id, report_filename):
+        for payload_json in flush_document_buffer(doc_buffer, state, job_id, report_filename):
 
             yield payload_json
 
