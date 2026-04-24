@@ -166,28 +166,20 @@ def group_cells_by_rows(cells, row_threshold=15):
 
 
 def map_logical_columns(flat_cells, x_tolerance=12.0):
-    # 🛡️ Диагностика
-    if flat_cells and 'x' not in flat_cells[0]:
-        print(f"⚠️ ОЖИДАЛСЯ плоский список ячеек, но получил: {list(flat_cells[0].keys()) if flat_cells else 'пусто'}")
-        return flat_cells  # Или raise Exception для явного падения
+    if not flat_cells:
+        return flat_cells
 
-    # ... остальной код функции ...
-
-    # Группируем по строкам только для поиска эталона
     rows_map = {}
     for cell in flat_cells:
         rows_map.setdefault(cell['row_num'], []).append(cell)
 
-    # Эталонная строка = самая «полная»
     ref_cells = max(rows_map.values(), key=len)
-    ref_lefts = sorted([c['x'] for c in ref_cells])  # Левые края эталонных колонок
+    ref_lefts = sorted([c['x'] for c in ref_cells])
 
-    # Пересчитываем col_num для всех ячеек
     for cell in flat_cells:
         cx = cell['x']
         right_edge = cx + cell['w']
 
-        # Находим ближайшую эталонную колонку
         best_col = 1
         min_dist = float('inf')
         for idx, ref_x in enumerate(ref_lefts, 1):
@@ -197,9 +189,9 @@ def map_logical_columns(flat_cells, x_tolerance=12.0):
                 best_col = idx
         cell['col_num'] = best_col
 
-        # Считаем colspan (сколько эталонных колонок попадает в ширину ячейки)
+        # 🔧 Фикс: строгое пересечение по левой границе
         span = sum(1 for ref_x in ref_lefts
-                   if ref_x >= cx - x_tolerance and ref_x <= right_edge + x_tolerance)
+                   if ref_x >= cx - x_tolerance and ref_x < right_edge - x_tolerance)
         cell['colspan'] = max(1, span)
 
     return flat_cells
