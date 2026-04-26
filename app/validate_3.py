@@ -270,7 +270,7 @@ def check_table_formulas(tables: list, state: DocProcessingState) -> dict:
             c14 = row_values.get(14)
 
             c1_str = c1.lower() if isinstance(c1, str) else ""
-            print(c1_str)
+
 
             if "всего:" in c1_str:
                 target_val = c14 if c14 is not None else (c9 if c9 is not None else "")
@@ -278,7 +278,7 @@ def check_table_formulas(tables: list, state: DocProcessingState) -> dict:
                     "page": page_num, "table_idx": table_idx, "row": r_num,
                     "target_val": target_val
                 })
-                print(doc_context["pending_totals"],["target_val"])
+
 
 
 

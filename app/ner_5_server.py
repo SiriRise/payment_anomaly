@@ -376,6 +376,54 @@ def table_record(table: dict, page: int, doc_idx: int, matcher: Matcher) -> dict
     }
 
 
+def classify_table(table_rec: dict) -> dict:
+    cells = table_rec.get("cells_data", [])
+    if not cells:
+        table_rec.update({"table_type": "empty", "is_target": False, "max_col": 0})
+        return table_rec
+
+    max_col = max((c.get("col_num", 0) for c in cells), default=0)
+    table_rec["max_col"] = max_col
+
+    table_words = set()
+    for c in cells:
+        if c.get("row_num"):
+            table_words.update(re.findall(r'[а-яё]+', c.get("text", "").strip().lower()))
+
+    entities = set(table_rec.get("extracted_entities", {}).keys())
+
+    # === 1. РАСЧЁТНЫЕ ТАБЛИЦЫ (счета, акты, начисления) ===
+    billing_keywords = {"всего:", "итого:", "наименование услуг"}
+    if entities & table_words or billing_keywords & table_words:
+        table_rec.update({"table_type": "billing", "is_target": True})
+        return table_rec
+
+    # # === 2. ГРАФИКИ ПЛАТЕЖЕЙ / РАССРОЧКА ===
+    # # Пример: колонки "Дата", "Сумма платежа", "Остаток", "Статус"
+    # schedule_keywords = {"дата", "срок", "платеж", "рассрочка", "остаток", "долг", "график"}
+    # if (schedule_keywords & table_words) and 3 <= max_col <= 6:
+    #     table_rec.update({"table_type": "schedule", "is_target": False}) # Формулы не проверяем, но можно обработать отдельно
+    #     return table_rec
+    #
+    # # === 3. КОНТАКТЫ / РЕКВИЗИТЫ / ПОДПИСИ ===
+    # contact_keywords = {"телефон", "факс", "email", "сайт", "адрес", "фио", "должность", "подпись"}
+    # if (contact_keywords & table_words) or max_col <= 2:
+    #     table_rec.update({"table_type": "contacts", "is_target": False})
+    #     return table_rec
+
+    # === ПО УМОЛЧАНИЮ ===
+    table_rec.update({"table_type": "unknown", "is_target": False})
+    return table_rec
+
+
+
+
+
+
+
+
+
+
 def ner_from_pages(pages: list[dict]) -> dict[str, Any]:
     matcher = _matcher()
     hdrs: list[dict] = []
@@ -425,6 +473,8 @@ def ner_from_pages(pages: list[dict]) -> dict[str, Any]:
             qrs.append(parsed)
 
         for t in item.get("tables") or []:
-            tbls.append(table_record(t, p, di, matcher))
+            rec = table_record(t, p, di, matcher)
+            rec = classify_table(rec)  # <--- КЛАССИФИКАЦИЯ ЗДЕСЬ
+            tbls.append(rec)
 
     return {"headers": hdrs, "tables": tbls, "qr_codes": qrs}
