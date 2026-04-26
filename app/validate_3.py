@@ -16,6 +16,7 @@ ERR_TABLE_MISSING = "table_missing_fields"          # Нет обязатель�
 ERR_QR_MISSING = "qr_missing_fields"                # Нет обязательных полей в QR
 ERR_DATA_MISSING = "data_missing_field"             # Данных нет в документе
 ERR_FORMULA = "formula_mismatch"                    # Ошибка в формулах
+ERR_PARSE_MISMATCH = "parse_mismatch"               # Плохо напечатанный текст
 
 
 
@@ -69,7 +70,6 @@ def names_match(h_val, qr_val, min_overlap=0.5):
 def parse_number(text, col_num=None,max_col = None):
     if not text:
         return None
-
     try:
         cleaned = str(text).strip()
 
@@ -154,24 +154,13 @@ def validate_parsing(text, parsed_value, col_num=None, row_num=None, table_idx=N
     if parsed_value is None or not text:
         return None
 
-    # Получаем строковое представление распознанного значения
-    if isinstance(parsed_value, float):
-        if parsed_value.is_integer():
-            parsed_str = str(int(parsed_value))
-        else:
-            # Округляем до 6 знаков для сравнения
-            parsed_str = f"{parsed_value:.6f}".rstrip('0').rstrip('.')
-    else:
-        parsed_str = str(parsed_value)
-
-    # Очищаем исходный текст от мусора
-    text_clean = re.sub(r'[^\d,.\-]', '', text)
-    parsed_clean = parsed_str.replace('.', ',')
+    text_clean = text.replace(',', '.')
+    parsed_clean = str(parsed_value)
 
     # Если распознанное число не содержится в исходном тексте
-    if parsed_clean not in text_clean and parsed_str not in text_clean:
+    if parsed_clean not in text_clean and parsed_clean not in text_clean:
         return {
-            "type": "PARSE_MISMATCH",
+            "type": ERR_PARSE_MISMATCH,
             "msg": f"Распознано '{parsed_value}', а в тексте '{text}'",
             "original": text,
             "parsed": parsed_value,
@@ -257,18 +246,6 @@ def check_table_formulas(tables: list, state: DocProcessingState) -> dict:
                                 "col": col,
                                 "errors": [validation_error]
                             })
-
-
-
-
-
-
-
-
-
-
-
-
 
 
                         if val is not None:
