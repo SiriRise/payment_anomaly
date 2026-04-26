@@ -10,9 +10,8 @@ def _format_location(ctx: dict) -> str:
     if ctx.get("qr_idx") is not None: parts.append(f"QR #{ctx['qr_idx']}")
     if ctx.get("table_idx") is not None: parts.append(f"Табл. {ctx['table_idx']}")
     if ctx.get("row") is not None: parts.append(f"Строка {ctx['row']}")
+    if ctx.get("col") is not None: parts.append(f"Кол. {ctx['col']}")  # Добавили колонку в текст
     return ", ".join(parts) + ": " if parts else ""
-
-
 
 
 def _get_coords(item: dict) -> dict:
@@ -21,12 +20,34 @@ def _get_coords(item: dict) -> dict:
     return {k: float(coords.get(k, 0) or 0) for k in ("x", "y", "w", "h")}
 
 
+def _find_cell_coords(table: dict, row_num: int, col_num: int) -> dict | None:
+    """
+    Ищет координаты конкретной ячейки (row, col) внутри структуры таблицы.
+    Возвращает dict {x, y, w, h} или None.
+    """
+    if not table:
+        return None
+
+    cells_data = table.get("cells_data", [])
+    target_cells = [
+        c for c in cells_data
+        if c and c.get("row_num") == row_num and c.get("col_num") == col_num
+    ]
+
+    if not target_cells:
+        return None
+
+    # Берем первую найденную ячейку (обычно они уникальны по row/col)
+    cell = target_cells[0]
+    return _get_coords(cell)
+
+
 def _build_validation_view(
-    ner_data: dict,
-    discrepancies: list,
-    formula_result: dict,
-    job_id: str,
-    image_version: str
+        ner_data: dict,
+        discrepancies: list,
+        formula_result: dict,
+        job_id: str,
+        image_version: str
 ) -> dict[str, list[dict]]:
     pages: dict[int, dict[str, Any]] = {}
 
@@ -77,7 +98,7 @@ def _build_validation_view(
             if qr:
                 p["highlights"].append({
                     "kind": "qr",
-                    "severity": d.get("severity", 3),
+                    "severity": d.get("severity", 1),
                     "label": f"QR #{qr_idx}",
                     **_get_coords(qr)
                 })
@@ -87,25 +108,26 @@ def _build_validation_view(
             if t:
                 p["highlights"].append({
                     "kind": "table",
-                    "severity": d.get("severity", 3),
+                    "severity": d.get("severity", 1),
                     "label": f"Таблица #{table_idx}",
                     **_get_coords(t.get("table_coords", {}))
                 })
 
-        # --- Message (берём готовый msg из валидатора) ---
-
+        # --- Message ---
         loc = _format_location(d)
         p["messages"].append({
             "kind": d.get("type", "discrepancy"),
-            "severity": d.get("severity", 3),
+            "severity": d.get("severity", 1),
             "text": f"{loc}\n{d.get('msg', 'Обнаружено расхождение')}"
         })
 
-    # 3. Обработка ошибок формул
+    # 3. Обработка ошибок формул и парсинга
     formula_errors = (formula_result or {}).get("errors") or []
-    for err in formula_errors:
-        if not err: continue
-        page = int(err.get("page") or 0)
+
+    for err_block in formula_errors:
+        if not err_block: continue
+
+        page = int(err_block.get("page") or 0)
         if page <= 0: continue
 
         if page not in pages:
@@ -117,36 +139,84 @@ def _build_validation_view(
             }
         p = pages[page]
 
-        t_idx = err.get("table_idx")
-        row = err.get("row")
+        t_idx = err_block.get("table_idx")
+        row = err_block.get("row")
+        col = err_block.get("col")  # 🔹 Новое поле: номер колонки
 
-        # Хайлайт: 1 рамка на всю строку (независимо от кол-ва формул)
+        # Получаем таблицу для поиска координат
         t = table_map.get((page, int(t_idx))) if t_idx else None
-        if t:
+
+        # --- Логика Highlight (Рамки) ---
+
+        # Сценарий А: Есть конкретная колонка (ошибка парсинга или ячейки)
+        if col is not None and t:
+            cell_coords = _find_cell_coords(t, row, col)
+            if cell_coords:
+                p["highlights"].append({
+                    "kind": "cell_error",  # Новый тип для стилизации (например, красная точка)
+                    "severity": err_block.get("errors", [{}])[0].get("severity", 1),
+                    **cell_coords
+                })
+
+        # Сценарий Б: Нет колонки (ошибка формулы всей строки)
+        elif t and row is not None:
             row_cells = [c for c in t.get("cells_data", []) if c and c.get("row_num") == row]
             if row_cells:
                 xs = [c["coords"]["x"] for c in row_cells]
                 ys = [c["coords"]["y"] for c in row_cells]
                 x2 = [c["coords"]["x"] + c["coords"]["w"] for c in row_cells]
                 y2 = [c["coords"]["y"] + c["coords"]["h"] for c in row_cells]
-                p["highlights"].append({
-                    "kind": "formula",
-                    "severity": 4,  # формулы всегда средней/высокой важности
-                    "x": min(xs), "y": min(ys),
-                    "w": max(x2) - min(xs), "h": max(y2) - min(ys)
-                })
 
-        loc = _format_location(err)
-        for e in err.get("errors", []):
+                # Избегаем деления на ноль, если ячейки нашлись
+                if xs:
+                    p["highlights"].append({
+                        "kind": "formula_row",
+                        "severity": err_block.get("severity", 1),
+                        "x": min(xs), "y": min(ys),
+                        "w": max(x2) - min(xs), "h": max(y2) - min(ys)
+                    })
+
+        # --- Сообщения ---
+        loc = _format_location(err_block)
+
+        # Внутри err_block может быть список ошибок (batch) или одна ошибка
+        inner_errors = err_block.get("errors", [])
+
+        # Если это batch-ошибка (список словарей внутри)
+        if isinstance(inner_errors, list):
+            for e in inner_errors:
+                # Если e - это словарь с деталями
+                if isinstance(e, dict):
+                    msg_text = e.get("msg", "Ошибка")
+                    # Если внутри batch есть своя колонка, уточняем локацию
+                    e_col = e.get("col")
+                    if e_col and not col:  # Если в заголовке блока не было col, но есть внутри
+                        loc_detail = _format_location({**err_block, "col": e_col})
+                    else:
+                        loc_detail = loc
+
+                    p["messages"].append({
+                        "kind": e.get("type", "formula_mismatch"),
+                        "severity": e.get("severity", 1),
+                        "text": f"{loc_detail}\n{msg_text}",
+                        "meta": {
+                            "expected": e.get("expected"),
+                            "actual": e.get("actual"),
+                            "diff": e.get("diff"),
+                            "row": row,
+                            "col": col or e.get("col"),
+                            "table_idx": t_idx
+                        }
+                    })
+        else:
+            # Старый формат (одна ошибка в блоке)
             p["messages"].append({
-                "kind": e.get("type", "formula_mismatch"),
-                "severity": e.get("severity", 4),
-                "text": f"{loc}\n{e.get('msg', 'Ошибка формулы')}",
+                "kind": err_block.get("type", "formula_mismatch"),
+                "severity": err_block.get("severity", 1),
+                "text": f"{loc}\n{err_block.get('msg', 'Ошибка')}",
                 "meta": {
-                    "expected": e.get("expected"),
-                    "actual": e.get("actual"),
-                    "diff": e.get("diff"),
                     "row": row,
+                    "col": col,
                     "table_idx": t_idx
                 }
             })
