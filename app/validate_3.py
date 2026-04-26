@@ -196,9 +196,12 @@ def check_table_formulas(tables: list, state: DocProcessingState) -> dict:
     for table in tables:
         page_num = table.get('page')
 
+
         if page_num <= 0:
             continue
         table_idx = table.get('table_idx')
+        class_table = table.get('table_type')
+        print(class_table, table_idx)
         cells = table.get('cells_data', [])
 
         if not cells:
