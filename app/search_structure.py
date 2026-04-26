@@ -197,6 +197,57 @@ def group_cells_by_rows(cells, row_threshold=15):
 #     return flat_cells
 
 
+# def map_logical_columns(flat_cells, x_tolerance=None):
+#     if not flat_cells:
+#         return flat_cells
+#
+#     rows_map = {}
+#     for cell in flat_cells:
+#         rows_map.setdefault(cell['row_num'], []).append(cell)
+#
+#     # Эталонная строка = самая "полная" (обычно тело таблицы)
+#     ref_cells = max(rows_map.values(), key=len)
+#     ref_lefts = sorted([c['x'] for c in ref_cells])
+#
+#     # 📏 Динамический допуск: 20% от средней ширины колонки (мин. 10px)
+#     if len(ref_lefts) > 1:
+#         avg_col_w = (ref_lefts[-1] - ref_lefts[0]) / (len(ref_lefts) - 1)
+#         tol = x_tolerance if x_tolerance is not None else max(10.0, avg_col_w * 0.2)
+#     else:
+#         tol = x_tolerance if x_tolerance is not None else 15.0
+#
+#     for cell in flat_cells:
+#         cx = cell['x']
+#         right_edge = cx + cell['w']
+#
+#         # 1. Определяем стартовую колонку
+#         best_col = 1
+#         min_dist = float('inf')
+#         for idx, ref_x in enumerate(ref_lefts, 1):
+#             dist = abs(cx - ref_x)
+#             if dist < min_dist:
+#                 min_dist = dist
+#                 best_col = idx
+#         cell['col_num'] = best_col
+#
+#         # 2. Считаем colspan: сколько левых границ эталонных колонок попадают в ширину ячейки
+#         span = 0
+#         for ref_x in ref_lefts:
+#             # ref_x должен быть >= начала ячейки и < конца (с учётом допуска)
+#             if cx - tol <= ref_x < right_edge - tol:
+#                 span += 1
+#
+#         cell['colspan'] = max(1, span)
+#
+#         # 🐛 Отладка только для строки "ВСЕГО"
+#         if "всего" in str(cell.get('text', '')).lower():
+#             print(f"[DEBUG ВСЕГО] cx={cx:.1f}, right={right_edge:.1f}, tol={tol:.1f}")
+#             print(f"  ref_lefts={ref_lefts}")
+#             print(f"  Попало в диапазон: {span} → colspan={cell['colspan']}")
+#
+#     return flat_cells
+
+
 def map_logical_columns(flat_cells, x_tolerance=None):
     if not flat_cells:
         return flat_cells
@@ -205,11 +256,40 @@ def map_logical_columns(flat_cells, x_tolerance=None):
     for cell in flat_cells:
         rows_map.setdefault(cell['row_num'], []).append(cell)
 
-    # Эталонная строка = самая "полная" (обычно тело таблицы)
-    ref_cells = max(rows_map.values(), key=len)
-    ref_lefts = sorted([c['x'] for c in ref_cells])
+    # Глобальный кэш для родительского эталона (хранится в самой функции)
+    if not hasattr(map_logical_columns, 'parent_ref_lefts'):
+        map_logical_columns.parent_ref_lefts = None
+        map_logical_columns.parent_boundaries = None
 
-    # 📏 Динамический допуск: 20% от средней ширины колонки (мин. 10px)
+    # Получаем границы текущей таблицы
+    current_boundaries = sorted(set([c['x'] for c in flat_cells]))
+
+    # Проверяем, является ли текущая таблица продолжением родительской
+    is_continuation = False
+    if map_logical_columns.parent_boundaries is not None:
+        # Если все границы текущей таблицы есть в родительской
+        match_count = 0
+        for cb in current_boundaries:
+            for pb in map_logical_columns.parent_boundaries:
+                if abs(cb - pb) <= 10:
+                    match_count += 1
+                    break
+        if match_count == len(current_boundaries):
+            is_continuation = True
+
+    if is_continuation and map_logical_columns.parent_ref_lefts is not None:
+        # Используем родительский эталон
+        ref_lefts = map_logical_columns.parent_ref_lefts
+    else:
+        # Вычисляем эталон как обычно
+        ref_cells = max(rows_map.values(), key=len)
+        ref_lefts = sorted([c['x'] for c in ref_cells])
+
+        # Сохраняем как родительский эталон для будущих продолжений
+        map_logical_columns.parent_ref_lefts = ref_lefts
+        map_logical_columns.parent_boundaries = current_boundaries
+
+    # ... дальше ваш код без изменений (вычисление tol, col_num, colspan) ...
     if len(ref_lefts) > 1:
         avg_col_w = (ref_lefts[-1] - ref_lefts[0]) / (len(ref_lefts) - 1)
         tol = x_tolerance if x_tolerance is not None else max(10.0, avg_col_w * 0.2)
@@ -220,7 +300,6 @@ def map_logical_columns(flat_cells, x_tolerance=None):
         cx = cell['x']
         right_edge = cx + cell['w']
 
-        # 1. Определяем стартовую колонку
         best_col = 1
         min_dist = float('inf')
         for idx, ref_x in enumerate(ref_lefts, 1):
@@ -230,23 +309,13 @@ def map_logical_columns(flat_cells, x_tolerance=None):
                 best_col = idx
         cell['col_num'] = best_col
 
-        # 2. Считаем colspan: сколько левых границ эталонных колонок попадают в ширину ячейки
         span = 0
         for ref_x in ref_lefts:
-            # ref_x должен быть >= начала ячейки и < конца (с учётом допуска)
             if cx - tol <= ref_x < right_edge - tol:
                 span += 1
-
         cell['colspan'] = max(1, span)
 
-        # 🐛 Отладка только для строки "ВСЕГО"
-        if "всего" in str(cell.get('text', '')).lower():
-            print(f"[DEBUG ВСЕГО] cx={cx:.1f}, right={right_edge:.1f}, tol={tol:.1f}")
-            print(f"  ref_lefts={ref_lefts}")
-            print(f"  Попало в диапазон: {span} → colspan={cell['colspan']}")
-
     return flat_cells
-
 
 
 
