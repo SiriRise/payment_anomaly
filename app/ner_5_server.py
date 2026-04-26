@@ -426,5 +426,5 @@ def ner_from_pages(pages: list[dict]) -> dict[str, Any]:
 
         for t in item.get("tables") or []:
             tbls.append(table_record(t, p, di, matcher))
-    print(tbls)
+
     return {"headers": hdrs, "tables": tbls, "qr_codes": qrs}

@@ -212,27 +212,30 @@ def check_table_formulas(tables: list, state: DocProcessingState) -> dict:
             c14 = row_values.get(14)
 
             c1_str = c1.lower() if isinstance(c1, str) else ""
+            print(c1_str)
 
             if "всего:" in c1_str:
-                target_val = c14 if c14 is not None else (c9 if c9 is not None else c3)
+                target_val = c14 if c14 is not None else (c9 if c9 is not None else "")
                 doc_context["pending_totals"].append({
                     "page": page_num, "table_idx": table_idx, "row": r_num,
                     "target_val": target_val
                 })
-                continue
+                print(doc_context["pending_totals"],["target_val"])
 
-            if c1_str:
-                if(c1_str == "итого:"):
-                    if c9 is not None:
-                        doc_context["sumITOG"] += c9
-                        print(doc_context["sumITOG"])
-                        continue
 
-                if("сумма к оплате" in c1_str):
-                    if c3 is not None:
-                        doc_context["sumITOG"] += c3
-                        print(doc_context["sumITOG"])
-                        continue
+
+            if c1_str == "итого:":
+                if c9 is not None:
+                    doc_context["sumITOG"] += c9
+                    print(c1,c2,c3,c4,c5,c6,c7,c8,c9,c10)
+                    print(doc_context["sumITOG"],c14)
+
+
+            if "сумма к оплате" in c1_str:
+                if c3 is not None:
+                    doc_context["sumITOG"] += c3
+                    print(doc_context["sumITOG"],c3)
+
 
 
             if max_col == 15:
