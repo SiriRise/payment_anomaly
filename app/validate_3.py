@@ -146,6 +146,56 @@ def parse_number(text, col_num=None,max_col = None):
         return None
 
 
+def validate_parsing(text, parsed_value, col_num=None, row_num=None, table_idx=None, page_num=None):
+    """
+    Проверяет, соответствует ли распознанное значение исходному тексту
+    Возвращает ошибку, если распознавание выглядит подозрительно
+    """
+    if parsed_value is None or not text:
+        return None
+
+    # Получаем строковое представление распознанного значения
+    if isinstance(parsed_value, float):
+        if parsed_value.is_integer():
+            parsed_str = str(int(parsed_value))
+        else:
+            # Округляем до 6 знаков для сравнения
+            parsed_str = f"{parsed_value:.6f}".rstrip('0').rstrip('.')
+    else:
+        parsed_str = str(parsed_value)
+
+    # Очищаем исходный текст от мусора
+    text_clean = re.sub(r'[^\d,.\-]', '', text)
+    parsed_clean = parsed_str.replace('.', ',')
+
+    # Если распознанное число не содержится в исходном тексте
+    if parsed_clean not in text_clean and parsed_str not in text_clean:
+        return {
+            "type": "PARSE_MISMATCH",
+            "msg": f"Распознано '{parsed_value}', а в тексте '{text}'",
+            "original": text,
+            "parsed": parsed_value,
+            "severity": 1
+        }
+
+    return None
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 def check_table_formulas(tables: list, state: DocProcessingState) -> dict:
     doc_context = {
         "sumITOG": state.sum_itog,
@@ -190,6 +240,37 @@ def check_table_formulas(tables: list, state: DocProcessingState) -> dict:
                     txt = cell.get('text', '').strip()
                     if txt and txt != '-':
                         val = parse_number(txt, col_num=col, max_col=max_col)
+
+                        validation_error = validate_parsing(
+                            txt, val,
+                            col_num=col,
+                            row_num=r_num,
+                            table_idx=table_idx,
+                            page_num=page_num
+                        )
+                        if validation_error:
+                            doc_context["stats"]["errors_count"] = doc_context["stats"].get("errors_count", 0) + 1
+                            doc_context["errors"].append({
+                                "table_idx": table_idx,
+                                "page": page_num,
+                                "row": r_num,
+                                "col": col,
+                                "errors": [validation_error]
+                            })
+
+
+
+
+
+
+
+
+
+
+
+
+
+
                         if val is not None:
                             row_values[col] = val
                 elif col not in row_values and col ==1:
