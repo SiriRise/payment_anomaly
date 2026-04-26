@@ -388,13 +388,15 @@ def classify_table(table_rec: dict) -> dict:
     table_words = set()
     for c in cells:
         if c.get("row_num"):
-            table_words.update(re.findall(r'[а-яё]+', c.get("text", "").strip().lower()))
+            table_words.update(re.findall(r'[а-яё./,:]+', c.get("text", "").strip().lower()))
+
+    print(table_words)
 
     entities = set(table_rec.get("extracted_entities", {}).keys())
 
     # === 1. РАСЧЁТНЫЕ ТАБЛИЦЫ (счета, акты, начисления) ===
-    billing_keywords = {"всего:", "итого:", "наименование услуг"}
-    if entities & table_words or billing_keywords & table_words:
+    billing_keywords = {"всего:", "итого:", "наименование услуг","инн","бик","кпп"}
+    if billing_keywords & table_words:
         table_rec.update({"table_type": "billing", "is_target": True})
         return table_rec
 
