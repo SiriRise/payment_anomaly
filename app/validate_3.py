@@ -221,11 +221,19 @@ def check_table_formulas(tables: list, state: DocProcessingState) -> dict:
                 })
                 continue
 
-            if c1_str and (c1_str == "итого:" or "сумма к оплате" in c1_str):
-                if c9 is not None:
-                    doc_context["sumITOG"] += c9
-                elif c3 is not None:
-                    doc_context["sumITOG"] += c3
+            if c1_str:
+                if(c1_str == "итого:"):
+                    if c9 is not None:
+                        doc_context["sumITOG"] += c9
+                        print(doc_context["sumITOG"])
+                        continue
+
+                if("сумма к оплате" in c1_str):
+                    if c3 is not None:
+                        doc_context["sumITOG"] += c3
+                        print(doc_context["sumITOG"])
+                        continue
+
 
             if max_col == 15:
 
@@ -430,7 +438,7 @@ def check_table_formulas(tables: list, state: DocProcessingState) -> dict:
     state.errors = doc_context["errors"]
     state.stats = doc_context["stats"]
 
-    print(doc_context)
+
 
     return doc_context
 
