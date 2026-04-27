@@ -395,7 +395,7 @@ def classify_table(table_rec: dict) -> dict:
     entities = set(table_rec.get("extracted_entities", {}).keys())
 
     # === 1. РАСЧЁТНЫЕ ТАБЛИЦЫ (счета, акты, начисления) ===
-    billing_keywords = {"всего:", "итого:", "наименование услуг","инн","бик","кпп"}
+    billing_keywords = {"всего:", "итого:", "наименование", "услуг", "инн", "бик", "кпп"}
     if billing_keywords & table_words:
         table_rec.update({"table_type": "billing", "is_target": True})
         return table_rec
