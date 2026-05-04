@@ -67,12 +67,16 @@ def names_match(h_val, qr_val, min_overlap=0.5):
     return overlap >= min_overlap
 
 
-def parse_number(text, col_num=None,max_col = None):
+def parse_number(text, col_num=None,max_col = None, type_table="unknown"):
     if not text:
         return None
+
+    if col_num == 1 or max_col == 1:
+        return text
+
     try:
         cleaned = str(text).strip()
-
+        
         if ' ' in cleaned:
             parts = cleaned.split()
             if len(parts) >= 2:
@@ -170,10 +174,41 @@ def validate_parsing(text, parsed_value, col_num=None, row_num=None, table_idx=N
     return None
 
 
+def parese_row(row_cells, max_col, type_table):
+
+    row_values = {}
+    for cell in row_cells:
+        col = cell.get('col_num', 0)
+        if col not in row_values and 1 <= col <= 15:
+            txt = cell.get('text', '').strip()
+            if txt and txt != '-':
+                val = parse_number(txt, col_num=col, max_col=max_col, type_table=type_table)
+
+                # validation_error = validate_parsing(
+                #     txt, val,
+                #     col_num=col,
+                #     row_num=r_num,
+                #     table_idx=table_idx,
+                #     page_num=page_num
+                # )
+                # if validation_error:
+                #     doc_context["stats"]["errors_count"] = doc_context["stats"].get("errors_count", 0) + 1
+                #     doc_context["errors"].append({
+                #         "table_idx": table_idx,
+                #         "page": page_num,
+                #         "row": r_num,
+                #         "col": col,
+                #         "errors": [validation_error]
+                #     })
+
+                if val is not None:
+                    row_values[col] = val
+        elif col not in row_values and col == 1:
+            txt = cell.get('text', '').strip()
+            row_values[col] = txt
 
 
-
-
+    return row_values
 
 
 
@@ -207,10 +242,6 @@ def check_table_formulas(tables: list, state: DocProcessingState) -> dict:
 
 
 
-
-
-
-
         cells = table.get('cells_data', [])
 
         if not cells:
@@ -228,43 +259,8 @@ def check_table_formulas(tables: list, state: DocProcessingState) -> dict:
 
         for r_num, row_cells in sorted(rows.items()):
 
-            max_col = 0
-            for cell in row_cells:
-                col = cell.get('col_num', 0)
-                if col > max_col:
-                    max_col = col
 
-            row_values = {}
-            for cell in row_cells:
-                col = cell.get('col_num', 0)
-                if col not in row_values and 2 <= col <= 15:
-                    txt = cell.get('text', '').strip()
-                    if txt and txt != '-':
-                        val = parse_number(txt, col_num=col, max_col=max_col)
-
-                        validation_error = validate_parsing(
-                            txt, val,
-                            col_num=col,
-                            row_num=r_num,
-                            table_idx=table_idx,
-                            page_num=page_num
-                        )
-                        if validation_error:
-                            doc_context["stats"]["errors_count"] = doc_context["stats"].get("errors_count", 0) + 1
-                            doc_context["errors"].append({
-                                "table_idx": table_idx,
-                                "page": page_num,
-                                "row": r_num,
-                                "col": col,
-                                "errors": [validation_error]
-                            })
-
-
-                        if val is not None:
-                            row_values[col] = val
-                elif col not in row_values and col ==1:
-                    txt = cell.get('text','').strip()
-                    row_values[col] = txt
+            row_values = parese_row(row_cells=row_cells, max_col=max_col, type_table=class_table)
 
             c1  = row_values.get(1)
             c2  = row_values.get(2)
@@ -280,7 +276,8 @@ def check_table_formulas(tables: list, state: DocProcessingState) -> dict:
             c12 = row_values.get(12)
             c13 = row_values.get(13)
             c14 = row_values.get(14)
-
+            #print(row_cells)
+            print(c1,c2,c3,c4,c5,c6,c7,c8,c9,c10,c11,c12,c13,c14)
             c1_str = c1.lower() if isinstance(c1, str) else ""
 
 
@@ -293,7 +290,6 @@ def check_table_formulas(tables: list, state: DocProcessingState) -> dict:
 
 
 
-
             if c1_str == "итого:":
                 if c14 is not None:
                     doc_context["sumITOG"] += c14
@@ -303,7 +299,7 @@ def check_table_formulas(tables: list, state: DocProcessingState) -> dict:
                     doc_context["sumITOG"] += c6
 
 
-            if max_col == 15:
+            if class_table == "billing" and max_col == 15:
 
                 row_errors = []
 
@@ -437,8 +433,6 @@ def check_table_formulas(tables: list, state: DocProcessingState) -> dict:
     state.pending_totals = doc_context["pending_totals"]
     state.errors = doc_context["errors"]
     state.stats = doc_context["stats"]
-
-
 
     return doc_context
 
@@ -656,22 +650,6 @@ def validate_header_qr_cross(headers: list[dict], qr_codes: list[dict]) -> tuple
                     "header_val": h_address, "qr_val": qr_address, "severity": 5
                 })
                 stats["header_vs_qr_mismatch"] += 1
-        # elif h_address and qr_address is None:
-        #     discrepancies.append({
-        #         "qr_idx": qr_idx, "doc_idx": doc_idx, "page": page,
-        #         "type": ERR_QR_MISSING,
-        #         "msg": "QR не содержит данные об адресе",
-        #         "header_val": h_address, "qr_val": qr_address, "severity": 5
-        #     })
-        #     stats["header_vs_qr_mismatch"] += 1
-        # elif h_address is None and qr_address is None:
-        #     discrepancies.append({
-        #         "qr_idx": qr_idx, "doc_idx": doc_idx, "page": page,
-        #         "type": ERR_DATA_MISSING,
-        #         "msg": "Адрес не найден ни в шапке ни в QR",
-        #         "header_val": h_address, "qr_val": qr_address, "severity": 5
-        #     })
-        #     stats["header_vs_qr_mismatch"] += 1
 
         # Владелец
         if h_owner and qr_owner and not names_match(h_owner, qr_owner):

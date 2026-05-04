@@ -249,8 +249,6 @@ def check_table_formulas(tables: list, state: DocProcessingState) -> dict:
             # 🔑 Учитываем colspan: ячейка 1 шириной 6 колонок = логический конец = 1+6-1 = 6
             max_col = max((c.get('col_num', 0) + c.get('colspan', 1) - 1 for c in row_cells), default=0)
 
-            # if max_col not in VALID_MAX_COLS:
-            #     continue
 
             row_vals = {}
             for cell in row_cells:
@@ -299,15 +297,6 @@ def check_table_formulas(tables: list, state: DocProcessingState) -> dict:
 
     print(doc_context)
     return doc_context
-
-
-
-
-
-
-
-
-
 
 
 
@@ -524,23 +513,6 @@ def validate_header_qr_cross(headers: list[dict], qr_codes: list[dict]) -> tuple
                     "header_val": h_address, "qr_val": qr_address, "severity": 5
                 })
                 stats["header_vs_qr_mismatch"] += 1
-        # elif h_address and qr_address is None:
-        #     discrepancies.append({
-        #         "qr_idx": qr_idx, "doc_idx": doc_idx, "page": page,
-        #         "type": ERR_QR_MISSING,
-        #         "msg": "QR не содержит данные об адресе",
-        #         "header_val": h_address, "qr_val": qr_address, "severity": 5
-        #     })
-        #     stats["header_vs_qr_mismatch"] += 1
-        # elif h_address is None and qr_address is None:
-        #     discrepancies.append({
-        #         "qr_idx": qr_idx, "doc_idx": doc_idx, "page": page,
-        #         "type": ERR_DATA_MISSING,
-        #         "msg": "Адрес не найден ни в шапке ни в QR",
-        #         "header_val": h_address, "qr_val": qr_address, "severity": 5
-        #     })
-        #     stats["header_vs_qr_mismatch"] += 1
-
         # Владелец
         if h_owner and qr_owner and not names_match(h_owner, qr_owner):
             discrepancies.append({

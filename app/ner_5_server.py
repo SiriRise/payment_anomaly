@@ -392,13 +392,18 @@ def classify_table(table_rec: dict) -> dict:
 
     print(table_words)
 
-    entities = set(table_rec.get("extracted_entities", {}).keys())
-
     # === 1. РАСЧЁТНЫЕ ТАБЛИЦЫ (счета, акты, начисления) ===
-    billing_keywords = {"всего:", "итого:", "наименование", "услуг", "инн", "бик", "кпп"}
+    billing_keywords = {"всего:", "итого:", "инн", "бик", "кпп"}
     if billing_keywords & table_words:
         table_rec.update({"table_type": "billing", "is_target": True})
         return table_rec
+
+    communal_keywords = {"коммунального"}
+    if communal_keywords & table_words:
+        table_rec.update({"table_type": "communal", "is_target": True})
+        return table_rec
+
+
 
     # # === 2. ГРАФИКИ ПЛАТЕЖЕЙ / РАССРОЧКА ===
     # # Пример: колонки "Дата", "Сумма платежа", "Остаток", "Статус"
