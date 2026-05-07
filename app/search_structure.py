@@ -1,6 +1,4 @@
 import json
-from logging import DEBUG
-
 import fitz
 import cv2
 import numpy as np

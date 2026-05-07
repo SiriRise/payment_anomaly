@@ -1,5 +1,4 @@
 from __future__ import annotations
-
 import re
 from functools import lru_cache
 from typing import Any
@@ -188,19 +187,6 @@ def create_requisites_matcher() -> Matcher:
     matcher.add(
         "AREA_TAG",
         [
-            # [
-            #     {"LOWER": {"IN": area_variants}},
-            #     {"IS_PUNCT": True, "OP": "*"},
-            #     {"ORTH": ":", "OP": "*"},
-            #     {"IS_SPACE": True, "OP": "*"},
-            #     {"LIKE_NUM": True, "OP": "?"},
-            #
-            # ]
-            # [
-            #     {"LOWER": {"IN": area_variants}},  # Ключевое слово (Площадь)
-            #     {"OP": "*"},  # Любой мусор (пом, точки, двоеточия, пробелы) пока не встретим число
-            #     {"LIKE_NUM": True, "OP": "+"},
-            # ]
             [
                 {"LOWER": {"IN": area_variants}},
                 {"IS_PUNCT": True, "OP": "*"},
@@ -403,33 +389,8 @@ def classify_table(table_rec: dict) -> dict:
         table_rec.update({"table_type": "communal", "is_target": True})
         return table_rec
 
-
-
-    # # === 2. ГРАФИКИ ПЛАТЕЖЕЙ / РАССРОЧКА ===
-    # # Пример: колонки "Дата", "Сумма платежа", "Остаток", "Статус"
-    # schedule_keywords = {"дата", "срок", "платеж", "рассрочка", "остаток", "долг", "график"}
-    # if (schedule_keywords & table_words) and 3 <= max_col <= 6:
-    #     table_rec.update({"table_type": "schedule", "is_target": False}) # Формулы не проверяем, но можно обработать отдельно
-    #     return table_rec
-    #
-    # # === 3. КОНТАКТЫ / РЕКВИЗИТЫ / ПОДПИСИ ===
-    # contact_keywords = {"телефон", "факс", "email", "сайт", "адрес", "фио", "должность", "подпись"}
-    # if (contact_keywords & table_words) or max_col <= 2:
-    #     table_rec.update({"table_type": "contacts", "is_target": False})
-    #     return table_rec
-
-    # === ПО УМОЛЧАНИЮ ===
     table_rec.update({"table_type": "unknown", "is_target": False})
     return table_rec
-
-
-
-
-
-
-
-
-
 
 def ner_from_pages(pages: list[dict]) -> dict[str, Any]:
     matcher = _matcher()
@@ -459,8 +420,7 @@ def ner_from_pages(pages: list[dict]) -> dict[str, Any]:
                     },
                 }
             )
-            #print("----------", hdrs)
-        # print(hdrs)
+
         for qi, qr in enumerate(item.get("qr_codes") or []):
             q = qr.get("data")
             if not q:
@@ -481,7 +441,7 @@ def ner_from_pages(pages: list[dict]) -> dict[str, Any]:
 
         for t in item.get("tables") or []:
             rec = table_record(t, p, di, matcher)
-            rec = classify_table(rec)  # <--- КЛАССИФИКАЦИЯ ЗДЕСЬ
+            rec = classify_table(rec)
             tbls.append(rec)
 
     return {"headers": hdrs, "tables": tbls, "qr_codes": qrs}

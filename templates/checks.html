@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>История проверок</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <style>
+    .top-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; }
+    .tile { display: block; text-decoration: none; color: inherit; background: #fff; border: 1px solid var(--border); border-radius: 12px; padding: 14px; box-shadow: 0 1px 2px rgba(0,0,0,0.05); }
+    .tile:hover { border-color: #93c5fd; box-shadow: 0 4px 14px rgba(37,99,235,0.15); }
+    .doc { font-weight: 700; margin-bottom: 10px; word-break: break-all; }
+    .meta { font-size: 14px; color: var(--text-muted); margin: 4px 0; }
+    .empty { border: 1px dashed var(--border); border-radius: 12px; padding: 20px; color: var(--text-muted); background: #fff; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="card">
+      <div class="top-row">
+        <h1 style="margin:0;">История проверок</h1>
+        <a href="/" style="text-decoration:none;">
+          <button type="button" class="btn btn-primary">На главную</button>
+        </a>
+      </div>
+
+      {% if cards %}
+        <div class="grid">
+          {% for c in cards %}
+            <a class="tile" href="/checks/{{ c.document_id }}">
+              <div class="doc">Документ: {{ c.document_id }}</div>
+              <div class="meta">Проверял: {{ c.employee_label }}</div>
+              <div class="meta">Загружен: {{ c.uploaded_at }}</div>
+              <div class="meta">Последняя проверка: {{ c.last_checked_at }}</div>
+              <div class="meta">Кол-во проверок: {{ c.checks_count }}</div>
+              <div class="meta">Длительность: {{ c.duration_human }}</div>
+            </a>
+          {% endfor %}
+        </div>
+      {% else %}
+        <div class="empty">История пока пустая.</div>
+      {% endif %}
+    </div>
+  </div>
+</body>
+</html>

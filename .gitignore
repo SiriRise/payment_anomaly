@@ -19,3 +19,5 @@
 /.venv1/
 app/data.json
 app/data2.json
+/app/test.py
+/app/.env

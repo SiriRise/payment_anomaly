@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Просмотр проверки</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <style>
+    .top-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; gap: 12px; }
+    .controls { display: flex; gap: 10px; align-items: center; margin-bottom: 16px; }
+    select { padding: 8px; border-radius: 8px; border: 1px solid #d1d5db; }
+    .viewer-layout { display: flex; gap: 24px; align-items: flex-start; }
+    .canvas-area { flex: 1; background: #fff; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; min-height: 400px; display: flex; align-items: center; justify-content: center; background-color: #f9fafb; }
+    .sidebar { width: 380px; flex-shrink: 0; display: flex; flex-direction: column; gap: 16px; max-height: 80vh; }
+    .errors-panel { background: #fff; border: 1px solid var(--border); border-radius: 12px; padding: 16px; overflow-y: auto; flex: 1; }
+    .empty { border: 1px dashed var(--border); border-radius: 12px; padding: 20px; color: var(--text-muted); background: #fff; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="card">
+      <div class="top-row">
+        <div>
+          <h1 style="margin: 0 0 4px 0;">Проверки документа</h1>
+          <div style="color:var(--text-muted);">ID: {{ document_id }}</div>
+        </div>
+        <a href="/checks" style="text-decoration:none;">
+          <button type="button" class="btn btn-primary">Назад к плиткам</button>
+        </a>
+      </div>
+
+      {% if records %}
+        <div class="controls">
+          <label for="runSelect">Проверка:</label>
+          <select id="runSelect"></select>
+          <label for="pageSelect">Страница:</label>
+          <select id="pageSelect"></select>
+        </div>
+
+        <div class="viewer-layout">
+          <div class="canvas-area">
+            <div class="canvas-wrap" id="canvasWrap"></div>
+          </div>
+          <div class="sidebar">
+            <div class="errors-panel">
+              <h3 style="margin-top:0;">Результаты проверки</h3>
+              <div id="errorsList"></div>
+            </div>
+          </div>
+        </div>
+      {% else %}
+        <div class="empty">По этому документу пока нет сохраненных ошибок.</div>
+      {% endif %}
+    </div>
+  </div>
+
+  {% if records %}
+  <script id="recordsData" type="application/json">{{ records|tojson }}</script>
+  <script>
+    const historyRecords = JSON.parse(document.getElementById('recordsData').textContent || '[]');
+    const runSelect = document.getElementById('runSelect');
+    const pageSelect = document.getElementById('pageSelect');
+    const canvasWrap = document.getElementById('canvasWrap');
+    const errorsList = document.getElementById('errorsList');
+
+    function getCurrentRun() {
+      return historyRecords[Number(runSelect.value)] || { pages: [] };
+    }
+
+    function renderPage(pageNum) {
+      const run = getCurrentRun();
+      const page = (run.pages || []).find(p => String(p.page) === String(pageNum));
+      if (!page) return;
+
+      canvasWrap.innerHTML = '';
+      errorsList.innerHTML = '';
+
+      const img = document.createElement('img');
+      img.src = page.image_url;
+      img.onload = () => {
+        const nw = img.naturalWidth || 1;
+        const nh = img.naturalHeight || 1;
+        (page.highlights || []).forEach(h => {
+          const box = document.createElement('div');
+          const lvl = Math.max(1, Math.min(5, h.severity || 3));
+          box.className = `box level-${lvl}`;
+          box.style.left = `${((h.x || 0) / nw) * 100}%`;
+          box.style.top = `${((h.y || 0) / nh) * 100}%`;
+          box.style.width = `${((h.w || 0) / nw) * 100}%`;
+          box.style.height = `${((h.h || 0) / nh) * 100}%`;
+          if (h.label) {
+            const label = document.createElement('div');
+            label.className = 'box-label';
+            label.textContent = h.label;
+            box.appendChild(label);
+          }
+          canvasWrap.appendChild(box);
+        });
+      };
+      canvasWrap.appendChild(img);
+
+      const messages = page.messages || [];
+      if (messages.length === 0) {
+        const ok = document.createElement('div');
+        ok.className = 'err-item ok';
+        ok.innerHTML = '<div class="err-title">✅ Всё чисто</div><div class="err-text">Ошибок на этой странице нет.</div>';
+        errorsList.appendChild(ok);
+        return;
+      }
+      messages.forEach(m => {
+        const item = document.createElement('div');
+        item.className = 'err-item';
+        item.innerHTML = `<div class="err-title">⚠️ ${m.title || m.kind || 'Ошибка'}</div><div class="err-text">${m.text || ''}</div>`;
+        errorsList.appendChild(item);
+      });
+    }
+
+    function fillPagesAndRender() {
+      const run = getCurrentRun();
+      pageSelect.innerHTML = '';
+      (run.pages || []).forEach(p => {
+        const option = document.createElement('option');
+        option.value = String(p.page);
+        option.textContent = `Страница ${p.page}`;
+        pageSelect.appendChild(option);
+      });
+      if ((run.pages || []).length > 0) {
+        pageSelect.value = String(run.pages[0].page);
+        renderPage(run.pages[0].page);
+      } else {
+        canvasWrap.innerHTML = '<div style="padding:16px;color:var(--text-muted);">В этой проверке нет страниц с ошибками.</div>';
+        errorsList.innerHTML = '';
+      }
+    }
+
+    historyRecords.forEach((r, idx) => {
+      const option = document.createElement('option');
+      option.value = String(idx);
+      option.textContent = r.checked_at;
+      runSelect.appendChild(option);
+    });
+
+    runSelect.value = '0';
+    fillPagesAndRender();
+
+    runSelect.addEventListener('change', fillPagesAndRender);
+    pageSelect.addEventListener('change', (e) => renderPage(e.target.value));
+  </script>
+  {% endif %}
+</body>
+</html>

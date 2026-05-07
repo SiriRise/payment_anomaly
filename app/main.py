@@ -16,12 +16,19 @@ from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from starlette.responses import RedirectResponse
 
 from ocr_extract import enrich_structures_with_ocr, get_easyocr_reader
 #from validate_2 import validate_qr_vs_tables, check_table_formulas, finalize_formula_validation
 # Импортируем оркестратор вместо старой монолитной функции
 from validate_3 import run_full_validation, check_table_formulas, finalize_formula_validation
 from search_structure import process_pdf
+
+import db
+import auth
+from dotenv import load_dotenv
+load_dotenv()
+
 
 
 from app_types import (
@@ -112,7 +119,13 @@ def warm_spacy() -> None:
 async def lifespan(_: FastAPI):
     await anyio.to_thread.run_sync(partial(get_easyocr_reader, use_gpu=True))
     await anyio.to_thread.run_sync(warm_spacy)
+    # 🔹 Инициализация БД
+    db.init_pool()
+
     yield
+
+    # 🔹 Закрытие БД
+    db.close_pool()
 
 
 app = FastAPI(title="PDF Markup Service", lifespan=lifespan)
@@ -271,7 +284,29 @@ def flush_document_buffer(
     for p in buffer:
         p["doc_idx"] = state.doc_idx
 
-    # 4. Возвращаем по одной JSON-строке
+    # 4. Сохраняем историю ошибок проверки в БД для текущего документа.
+    # document_id = job_id, а doc_idx держим внутри JSON, т.к. в одном файле может быть несколько документов.
+    try:
+        db.save_document_validation_errors(
+            document_id=job_id,
+            errors={
+                "job_id": job_id,
+                "doc_idx": state.doc_idx,
+                "pages": [
+                    {
+                        "page": p.get("page"),
+                        "messages": p.get("messages", []),
+                        "highlights": p.get("highlights", []),
+                    }
+                    for p in buffer
+                    if p.get("messages") or p.get("highlights")
+                ],
+            },
+        )
+    except Exception as e:
+        logger.exception("Не удалось сохранить ошибки в document_validation_errors: %s", e)
+
+    # 5. Возвращаем по одной JSON-строке
     return [json_line(EventType.PAGE_RESULT, data=p) for p in buffer]
 
 
@@ -339,14 +374,102 @@ def stream_pipeline(pdf_path: str, job_id: str, use_gpu: bool, report_filename: 
 
 @app.get("/", response_class=HTMLResponse)
 async def index(request: Request):
+    session_id = request.cookies.get("session_id")
+    if not auth.get_current_user(session_id):
+        return RedirectResponse(url="/login", status_code=303)
     return templates.TemplateResponse(request, "index.html", {"request": request})
+
+
+def _format_duration(seconds: int) -> str:
+    seconds = max(0, int(seconds))
+    mins, sec = divmod(seconds, 60)
+    hrs, mins = divmod(mins, 60)
+    if hrs > 0:
+        return f"{hrs} ч {mins} мин"
+    if mins > 0:
+        return f"{mins} мин {sec} сек"
+    return f"{sec} сек"
+
+
+@app.get("/checks", response_class=HTMLResponse)
+async def checks_history(request: Request):
+    session_id = request.cookies.get("session_id")
+    if not auth.get_current_user(session_id):
+        return RedirectResponse(url="/login", status_code=303)
+
+    rows = db.get_validation_history()
+    cards = []
+    for row in rows:
+        cards.append(
+            {
+                "document_id": row["document_id"],
+                "employee_label": row["employee_login"] or f"ID {row['employee_id']}",
+                "uploaded_at": row["uploaded_at"].strftime("%d.%m.%Y %H:%M") if row["uploaded_at"] else "—",
+                "last_checked_at": row["last_checked_at"].strftime("%d.%m.%Y %H:%M") if row["last_checked_at"] else "—",
+                "checks_count": row["checks_count"],
+                "duration_human": _format_duration(row["duration_seconds"]),
+            }
+        )
+
+    return templates.TemplateResponse(
+        request,
+        "checks.html",
+        {"request": request, "cards": cards},
+    )
+
+
+@app.get("/checks/{document_id}", response_class=HTMLResponse)
+async def check_detail(request: Request, document_id: str):
+    session_id = request.cookies.get("session_id")
+    if not auth.get_current_user(session_id):
+        return RedirectResponse(url="/login", status_code=303)
+
+    records = db.get_validation_errors_for_document(document_id)
+    prepared_records = []
+    for rec in records:
+        payload = rec["errors_json"]
+        pages = []
+        if isinstance(payload, dict):
+            raw_pages = payload.get("pages") or []
+            if isinstance(raw_pages, list):
+                for p in raw_pages:
+                    if not isinstance(p, dict):
+                        continue
+                    page_num = p.get("page")
+                    if page_num is None:
+                        continue
+                    pages.append(
+                        {
+                            "page": int(page_num),
+                            "image_url": f"/output-images/{document_id}/page_{int(page_num)}_original.jpg",
+                            "messages": p.get("messages", []),
+                            "highlights": p.get("highlights", []),
+                        }
+                    )
+                pages.sort(key=lambda x: x["page"])
+        prepared_records.append(
+            {
+                "checked_at": rec["checked_at"].strftime("%d.%m.%Y %H:%M:%S") if rec["checked_at"] else "—",
+                "pages": pages,
+            }
+        )
+
+    return templates.TemplateResponse(
+        request,
+        "check_detail.html",
+        {"request": request, "document_id": document_id, "records": prepared_records},
+    )
 
 
 @app.post("/api/parse")
 async def parse_pdf_stream(
+    request: Request,
     file: UploadFile = File(...),
     use_gpu: bool = Form(False),
 ):
+    current_user = auth.get_current_user(request.cookies.get("session_id"))
+    if not current_user:
+        raise HTTPException(status_code=401, detail="Требуется авторизация")
     if not file.filename:
         raise HTTPException(status_code=400, detail="Имя файла пустое")
     if not is_pdf(file.filename, file.content_type):
@@ -361,6 +484,12 @@ async def parse_pdf_stream(
             shutil.copyfileobj(file.file, f)
     finally:
         await file.close()
+
+    db.log_document_upload(
+        employee_id=current_user["id"],
+        document_id=job_id,
+        document_path=str(Path("output_images") / job_id),
+    )
 
     report_filename = f"verification_{job_id}.docx"
 
@@ -381,4 +510,39 @@ async def download_report(report_name: str):
         media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         filename=safe,
     )
+
+@app.get("/login", response_class=HTMLResponse)
+async def login_page(request: Request):
+    return templates.TemplateResponse(
+        request=request,
+        name="login.html",
+        context={"error": None}  # request добавляется автоматически
+    )
+
+@app.post("/login")
+async def login_submit(request: Request, login: str = Form(...), password: str = Form(...)):
+    user = auth.authenticate(login, password)
+    if user:
+        session_id = auth.create_session(user)
+        response = RedirectResponse(url="/", status_code=303)
+        response.set_cookie(
+            key="session_id", value=session_id,
+            httponly=True, samesite="lax", max_age=8*3600
+        )
+        return response
+    return templates.TemplateResponse(
+        request=request,
+        name="login.html",
+        context={"error": "Неверный логин или пароль"}
+    )
+
+@app.get("/logout")
+async def logout_route(request: Request):
+    session_id = request.cookies.get("session_id")
+    auth.logout(session_id)
+    response = RedirectResponse(url="/login", status_code=303)
+    response.delete_cookie("session_id")
+    return response
+
+
 
