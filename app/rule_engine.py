@@ -1,4 +1,4 @@
-"""Движок правил (PostgreSQL → кэш → проверки)."""
+"""Движок правил (правила из rules_data.py → проверки)."""
 
 from __future__ import annotations
 
@@ -6,8 +6,8 @@ import re
 from collections import defaultdict
 from dataclasses import dataclass, field
 
-import db
 from rule_expr import branch_when, check_formula, col1_text, eval_bool
+from rules_data import GLOBAL_RULES, PROFILE_RULES
 from rule_legacy import canonical_type, normalize_definition
 from validate_3 import (
     ERR_FORMULA,
@@ -42,11 +42,10 @@ class RuleRepository:
     profile_rules: dict[tuple[str, int], list[RuleDef]] = field(default_factory=dict)
 
     def reload(self) -> None:
-        data = db.load_all_rules()
-        self.global_rules = [_mk_rule(r) for r in data.get("global_rules", [])]
+        self.global_rules = [_mk_rule(r) for r in GLOBAL_RULES]
         self.profile_rules = {
             key: [_mk_rule(x) for x in rules]
-            for key, rules in data.get("profile_rules", {}).items()
+            for key, rules in PROFILE_RULES.items()
         }
 
     def get_table_rules(self, table_type: str, max_col: int) -> list[RuleDef]:
@@ -62,6 +61,10 @@ class RuleRepository:
         if candidates:
             return max(candidates, key=lambda x: x[0])[1]
         return []
+
+    def get_tolerance(self, table_type: str, max_col: int) -> float:
+        rules = self.get_table_rules(table_type, max_col)
+        return rules[0].tolerance if rules else 0.5
 
 
 _repo: RuleRepository | None = None

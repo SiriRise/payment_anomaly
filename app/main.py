@@ -23,10 +23,8 @@ from ocr_extract import enrich_structures_with_ocr, get_easyocr_reader
 # Импортируем оркестратор вместо старой монолитной функции
 from validate_3 import run_full_validation, check_table_formulas, finalize_formula_validation
 from search_structure import process_pdf
-from rules_routes import create_rules_router
 from rule_engine import reload_rules
 
-import db
 import auth
 from dotenv import load_dotenv
 load_dotenv()
@@ -121,14 +119,8 @@ def warm_spacy() -> None:
 async def lifespan(_: FastAPI):
     await anyio.to_thread.run_sync(partial(get_easyocr_reader, use_gpu=True))
     await anyio.to_thread.run_sync(warm_spacy)
-    # 🔹 Инициализация БД
-    db.init_pool()
     reload_rules()
-
     yield
-
-    # 🔹 Закрытие БД
-    db.close_pool()
 
 
 app = FastAPI(title="PDF Markup Service", lifespan=lifespan)
@@ -137,9 +129,6 @@ app.mount("/output-images", StaticFiles(directory=str(OUTPUT_IMAGES_DIR)), name=
 _static_dir = Path(__file__).parent / "static"
 if _static_dir.exists():
     app.mount("/static", StaticFiles(directory=str(_static_dir)), name="static")
-
-app.include_router(create_rules_router(templates))
-
 
 def is_pdf(filename: str, content_type: str | None) -> bool:
     if content_type and content_type.lower() == "application/pdf":
@@ -254,17 +243,16 @@ def flush_document_buffer(
     if not buffer:
         return []
 
-    # 2. Внедряем ошибки строго в нужную страницу
-    if state.pending_totals or state.tables_cache:
-        # 🔑 СОХРАНЯЕМ target_page ДО вызова finalize_formula_validation!
+    # 2. Итог по документу (строка «всего:») — только если есть pending_totals
+    target_page = None
+    if state.pending_totals:
         pt = state.pending_totals[0].get("page")
-        target_page = int(pt) if str(pt).isdigit() else None
-    else:
-        target_page = None
+        target_page = int(pt) if pt is not None and str(pt).isdigit() else None
+    elif state.page_with_total:
+        target_page = int(state.page_with_total) or None
 
-    # Вызываем финализацию (она очистит pending_totals!)
     late_errors = []
-    if state.pending_totals or state.tables_cache:
+    if state.pending_totals:
         late_errors = finalize_formula_validation(state.to_validation_context())
 
     # Внедряем ошибки, если они есть
@@ -289,35 +277,7 @@ def flush_document_buffer(
     for p in buffer:
         p["doc_idx"] = state.doc_idx
 
-    # 4. Сохраняем прогон проверки в БД
-    ui_payload = {
-        "job_id": job_id,
-        "doc_idx": state.doc_idx,
-        "pages": [
-            {
-                "page": p.get("page"),
-                "messages": p.get("messages", []),
-                "highlights": p.get("highlights", []),
-            }
-            for p in buffer
-            if p.get("messages") or p.get("highlights")
-        ],
-    }
-    try:
-        seg_id = db.upsert_document_segment(job_id, state.doc_idx)
-        db.save_validation_run(
-            job_id,
-            state.doc_idx,
-            ui_payload,
-            segment_id=seg_id,
-            tables_checked=state.stats.get("tables_checked", 0),
-            rows_checked=state.stats.get("rows_checked", 0),
-            errors_count=state.stats.get("errors_count", 0),
-        )
-    except Exception as e:
-        logger.exception("Не удалось сохранить validation_run: %s", e)
-
-    # 5. Возвращаем по одной JSON-строке
+    # 4. Возвращаем по одной JSON-строке
     return [json_line(EventType.PAGE_RESULT, data=p) for p in buffer]
 
 
@@ -391,87 +351,6 @@ async def index(request: Request):
     return templates.TemplateResponse(request, "index.html", {"request": request})
 
 
-def _format_duration(seconds: int) -> str:
-    seconds = max(0, int(seconds))
-    mins, sec = divmod(seconds, 60)
-    hrs, mins = divmod(mins, 60)
-    if hrs > 0:
-        return f"{hrs} ч {mins} мин"
-    if mins > 0:
-        return f"{mins} мин {sec} сек"
-    return f"{sec} сек"
-
-
-@app.get("/checks", response_class=HTMLResponse)
-async def checks_history(request: Request):
-    session_id = request.cookies.get("session_id")
-    if not auth.get_current_user(session_id):
-        return RedirectResponse(url="/login", status_code=303)
-
-    rows = db.get_validation_history()
-    cards = []
-    for row in rows:
-        cards.append(
-            {
-                "document_id": row["document_id"],
-                "employee_label": row["employee_login"] or f"ID {row['employee_id']}",
-                "uploaded_at": row["uploaded_at"].strftime("%d.%m.%Y %H:%M") if row["uploaded_at"] else "—",
-                "last_checked_at": row["last_checked_at"].strftime("%d.%m.%Y %H:%M") if row["last_checked_at"] else "—",
-                "checks_count": row["checks_count"],
-                "duration_human": _format_duration(row["duration_seconds"]),
-            }
-        )
-
-    return templates.TemplateResponse(
-        request,
-        "checks.html",
-        {"request": request, "cards": cards},
-    )
-
-
-@app.get("/checks/{document_id}", response_class=HTMLResponse)
-async def check_detail(request: Request, document_id: str):
-    session_id = request.cookies.get("session_id")
-    if not auth.get_current_user(session_id):
-        return RedirectResponse(url="/login", status_code=303)
-
-    records = db.get_validation_errors_for_document(document_id)
-    prepared_records = []
-    for rec in records:
-        payload = rec["errors_json"]
-        pages = []
-        if isinstance(payload, dict):
-            raw_pages = payload.get("pages") or []
-            if isinstance(raw_pages, list):
-                for p in raw_pages:
-                    if not isinstance(p, dict):
-                        continue
-                    page_num = p.get("page")
-                    if page_num is None:
-                        continue
-                    pages.append(
-                        {
-                            "page": int(page_num),
-                            "image_url": f"/output-images/{document_id}/page_{int(page_num)}_original.jpg",
-                            "messages": p.get("messages", []),
-                            "highlights": p.get("highlights", []),
-                        }
-                    )
-                pages.sort(key=lambda x: x["page"])
-        prepared_records.append(
-            {
-                "checked_at": rec["checked_at"].strftime("%d.%m.%Y %H:%M:%S") if rec["checked_at"] else "—",
-                "pages": pages,
-            }
-        )
-
-    return templates.TemplateResponse(
-        request,
-        "check_detail.html",
-        {"request": request, "document_id": document_id, "records": prepared_records},
-    )
-
-
 @app.post("/api/parse")
 async def parse_pdf_stream(
     request: Request,
@@ -495,15 +374,6 @@ async def parse_pdf_stream(
             shutil.copyfileobj(file.file, f)
     finally:
         await file.close()
-
-    db.log_document_upload(
-        employee_id=current_user["id"],
-        document_id=job_id,
-        original_filename=safe_name,
-        pdf_path=str(saved_path),
-        images_path=str(Path("output_images") / job_id),
-        use_gpu=use_gpu,
-    )
 
     report_filename = f"verification_{job_id}.docx"
 
