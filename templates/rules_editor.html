@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Редактор правил</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <style>
+    .rules-layout { display: grid; grid-template-columns: 280px 1fr; gap: 20px; margin-top: 16px; }
+    .pkg-list { list-style: none; padding: 0; margin: 0; }
+    .pkg-list li { margin-bottom: 8px; }
+    .pkg-list a { display: block; padding: 10px; border-radius: 8px; background: #f3f4f6; text-decoration: none; color: #111; }
+    .pkg-list a.active { background: #2563eb; color: #fff; }
+    .rule-card { border: 1px solid #e5e7eb; border-radius: 8px; padding: 12px; margin-bottom: 10px; background: #fafafa; }
+    .rule-meta { font-size: 12px; color: #6b7280; }
+    .form-grid { display: grid; gap: 10px; max-width: 640px; }
+    .form-grid label { font-weight: 600; font-size: 14px; }
+    .form-grid input, .form-grid select, .form-grid textarea { padding: 8px; border: 1px solid #d1d5db; border-radius: 6px; width: 100%; }
+    .msg-ok { background: #d1fae5; color: #065f46; padding: 10px; border-radius: 6px; margin-bottom: 12px; }
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 11px; background: #e0e7ff; }
+    .badge-published { background: #d1fae5; }
+    .badge-draft { background: #fef3c7; }
+  </style>
+</head>
+<body>
+<div class="container">
+  <div class="card" style="display:block;">
+    <h1>Редактор правил проверки</h1>
+    {% if message %}
+    <div class="msg-ok">{{ message }}</div>
+    {% endif %}
+
+    <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:12px;">
+      <a href="/" class="btn btn-primary" style="text-decoration:none;">← На главную</a>
+      <form method="post" action="/rules/reload" style="margin:0;">
+        <button type="submit" class="btn btn-primary">Перезагрузить кэш правил</button>
+      </form>
+    </div>
+
+    <div class="rules-layout">
+      <aside>
+        <h3>Пакеты правил</h3>
+        <ul class="pkg-list">
+          {% for p in packages %}
+          <li>
+            <a href="/rules/package/{{ p.id }}" class="{% if active_package and active_package.id == p.id %}active{% endif %}">
+              <strong>{{ p.name }}</strong><br>
+              <span class="badge {% if p.status == 'published' %}badge-published{% else %}badge-draft{% endif %}">{{ p.status }}</span>
+              {% if p.table_type %} · {{ p.table_type }}/{{ p.max_col }}col{% endif %}
+            </a>
+          </li>
+          {% endfor %}
+        </ul>
+      </aside>
+
+      <main>
+        {% if active_package %}
+        <h2>{{ active_package.name }} <small>({{ active_package.code }})</small></h2>
+        <p>Допуск по умолчанию: <strong>{{ active_package.tolerance }}</strong></p>
+
+        {% if active_package.status != 'published' %}
+        <form method="post" action="/rules/package/{{ active_package.id }}/publish" style="margin-bottom:16px;">
+          <button type="submit" class="btn btn-primary" style="background:#10b981;">Опубликовать пакет</button>
+        </form>
+        {% endif %}
+
+        <h3>Правила в пакете ({{ rules|length }})</h3>
+        {% for r in rules %}
+        <div class="rule-card">
+          <strong>{{ r.rule_code }}</strong>
+          <span class="badge">{{ r.rule_type }}</span>
+          {% if not r.is_active %}<span class="badge badge-draft">выкл</span>{% endif %}
+          <div class="rule-meta">severity={{ r.severity }} · order={{ r.sort_order }}</div>
+          {% if r.message_template %}
+          <p style="margin:6px 0;font-size:13px;">{{ r.message_template }}</p>
+          {% endif %}
+          <pre style="font-size:11px;overflow:auto;max-height:120px;background:#fff;padding:8px;border-radius:4px;">{{ r.definition_pretty }}</pre>
+          <form method="post" action="/rules/delete/{{ r.id }}" style="margin-top:8px;" onsubmit="return confirm('Удалить правило?');">
+            <input type="hidden" name="package_id" value="{{ active_package.id }}" />
+            <button type="submit" class="btn" style="background:#ef4444;color:#fff;">Удалить</button>
+          </form>
+        </div>
+        {% else %}
+        <p>Нет правил. Добавьте ниже.</p>
+        {% endfor %}
+
+        <hr style="margin:24px 0;" />
+        <h3>Добавить правило</h3>
+        <form method="post" action="/rules/package/{{ active_package.id }}/add" class="form-grid" id="addRuleForm">
+          <div>
+            <label>Код правила (латиница)</label>
+            <input name="rule_code" required placeholder="my_new_rule" />
+          </div>
+          <div>
+            <label>Тип правила</label>
+            <select name="rule_type" id="rule_type" onchange="toggleRuleFields()">
+              {% for tid, tlabel in rule_types %}
+              <option value="{{ tid }}">{{ tlabel }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div id="block_required" class="block-type">
+            <label>Цель (header / qr / table)</label>
+            <select name="rf_target">
+              <option value="header">header — шапка</option>
+              <option value="qr">qr — QR-код</option>
+              <option value="table">table — таблица</option>
+            </select>
+            <label>Поля через запятую</label>
+            <input name="rf_fields" placeholder="inn, kpp, bik, rs_account" list="field-codes" />
+          </div>
+          <div id="block_cross" class="block-type" style="display:none;">
+            <label>Левое поле (источник + код)</label>
+            <select name="cm_left_source"><option value="header">header</option><option value="qr">qr</option></select>
+            <input name="cm_left_field" list="field-codes" placeholder="address" />
+            <label>Правое поле</label>
+            <select name="cm_right_source"><option value="qr">qr</option><option value="header">header</option></select>
+            <input name="cm_right_field" list="field-codes" placeholder="payerAddress" />
+            <label>Режим сравнения</label>
+            <select name="cm_compare">
+              <option value="normalized_text">Текст (нормализованный)</option>
+              <option value="fuzzy_name">ФИО (нечётко)</option>
+              <option value="trim_lower">Без регистра</option>
+              <option value="digits">Только цифры</option>
+            </select>
+          </div>
+          <div id="block_product" class="block-type" style="display:none;">
+            <label>Колонка результата</label>
+            <input name="cp_result_col" type="number" value="7" />
+            <label>Множители: номера колонок через запятую (6:1 = col 6 default 1)</label>
+            <input name="cp_factors" placeholder="3, 5, 6:1" />
+          </div>
+          <div id="block_sum" class="block-type" style="display:none;">
+            <label>Колонка результата</label>
+            <input name="cs_result_col" type="number" value="10" />
+            <label>Слагаемые: +7, +8, -9</label>
+            <input name="cs_terms" placeholder="+7, +8, -9" />
+          </div>
+          <div>
+            <label>Серьёзность (1–5)</label>
+            <input name="severity" type="number" value="4" min="1" max="5" />
+          </div>
+          <div>
+            <label>Шаблон сообщения ({expected}, {actual}, {missing}, {left}, {right})</label>
+            <textarea name="message_template" rows="2" placeholder="Не сходится: ..."></textarea>
+          </div>
+          <details>
+            <summary>Расширенный JSON (перекрывает поля выше)</summary>
+            <textarea name="definition_json" rows="6" placeholder='{"result_col": 7, "factors": [{"col": 3}]}'></textarea>
+          </details>
+          <button type="submit" class="btn btn-primary">Добавить правило</button>
+        </form>
+
+        <datalist id="field-codes">
+          {% for f in fields %}
+          <option value="{{ f.code }}">{{ f.label_ru }} ({{ f.source }})</option>
+          {% endfor %}
+        </datalist>
+
+        {% else %}
+        <p>Выберите пакет слева, чтобы просмотреть и редактировать правила.</p>
+        <p><small>Глобальные проверки — пакет «Общие проверки». Формулы — «Расчётная 15 кол.» или «Коммунальная 12 кол.»</small></p>
+        {% endif %}
+      </main>
+    </div>
+  </div>
+</div>
+<script>
+function toggleRuleFields() {
+  const t = document.getElementById('rule_type').value;
+  document.querySelectorAll('.block-type').forEach(el => el.style.display = 'none');
+  if (t === 'required_fields') document.getElementById('block_required').style.display = 'grid';
+  if (t === 'cross_match') document.getElementById('block_cross').style.display = 'grid';
+  if (t === 'column_product') document.getElementById('block_product').style.display = 'grid';
+  if (t === 'column_sum') document.getElementById('block_sum').style.display = 'grid';
+}
+toggleRuleFields();
+</script>
+</body>
+</html>

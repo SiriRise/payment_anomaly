@@ -52,6 +52,7 @@ pillow==12.2.0
 preshed==3.0.13
 prov==2.1.1
 puremagic==1.30
+psycopg2-binary==2.9.10
 pyclipper==1.4.0
 pydantic==2.12.5
 pydantic_core==2.41.5

@@ -23,6 +23,8 @@ from ocr_extract import enrich_structures_with_ocr, get_easyocr_reader
 # Импортируем оркестратор вместо старой монолитной функции
 from validate_3 import run_full_validation, check_table_formulas, finalize_formula_validation
 from search_structure import process_pdf
+from rules_routes import create_rules_router
+from rule_engine import reload_rules
 
 import db
 import auth
@@ -121,6 +123,7 @@ async def lifespan(_: FastAPI):
     await anyio.to_thread.run_sync(warm_spacy)
     # 🔹 Инициализация БД
     db.init_pool()
+    reload_rules()
 
     yield
 
@@ -131,9 +134,11 @@ async def lifespan(_: FastAPI):
 app = FastAPI(title="PDF Markup Service", lifespan=lifespan)
 app.mount("/output-images", StaticFiles(directory=str(OUTPUT_IMAGES_DIR)), name="output-images")
 
+_static_dir = Path(__file__).parent / "static"
+if _static_dir.exists():
+    app.mount("/static", StaticFiles(directory=str(_static_dir)), name="static")
 
-if os.path.exists("static"):
-    app.mount("/static", StaticFiles(directory="static"), name="static")
+app.include_router(create_rules_router(templates))
 
 
 def is_pdf(filename: str, content_type: str | None) -> bool:
@@ -284,27 +289,33 @@ def flush_document_buffer(
     for p in buffer:
         p["doc_idx"] = state.doc_idx
 
-    # 4. Сохраняем историю ошибок проверки в БД для текущего документа.
-    # document_id = job_id, а doc_idx держим внутри JSON, т.к. в одном файле может быть несколько документов.
+    # 4. Сохраняем прогон проверки в БД
+    ui_payload = {
+        "job_id": job_id,
+        "doc_idx": state.doc_idx,
+        "pages": [
+            {
+                "page": p.get("page"),
+                "messages": p.get("messages", []),
+                "highlights": p.get("highlights", []),
+            }
+            for p in buffer
+            if p.get("messages") or p.get("highlights")
+        ],
+    }
     try:
-        db.save_document_validation_errors(
-            document_id=job_id,
-            errors={
-                "job_id": job_id,
-                "doc_idx": state.doc_idx,
-                "pages": [
-                    {
-                        "page": p.get("page"),
-                        "messages": p.get("messages", []),
-                        "highlights": p.get("highlights", []),
-                    }
-                    for p in buffer
-                    if p.get("messages") or p.get("highlights")
-                ],
-            },
+        seg_id = db.upsert_document_segment(job_id, state.doc_idx)
+        db.save_validation_run(
+            job_id,
+            state.doc_idx,
+            ui_payload,
+            segment_id=seg_id,
+            tables_checked=state.stats.get("tables_checked", 0),
+            rows_checked=state.stats.get("rows_checked", 0),
+            errors_count=state.stats.get("errors_count", 0),
         )
     except Exception as e:
-        logger.exception("Не удалось сохранить ошибки в document_validation_errors: %s", e)
+        logger.exception("Не удалось сохранить validation_run: %s", e)
 
     # 5. Возвращаем по одной JSON-строке
     return [json_line(EventType.PAGE_RESULT, data=p) for p in buffer]
@@ -488,7 +499,10 @@ async def parse_pdf_stream(
     db.log_document_upload(
         employee_id=current_user["id"],
         document_id=job_id,
-        document_path=str(Path("output_images") / job_id),
+        original_filename=safe_name,
+        pdf_path=str(saved_path),
+        images_path=str(Path("output_images") / job_id),
+        use_gpu=use_gpu,
     )
 
     report_filename = f"verification_{job_id}.docx"
