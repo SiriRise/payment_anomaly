@@ -499,17 +499,17 @@ async def parse_pdf_stream(
     )
 
 
-@app.get("/api/report/{report_name}")
-async def download_report(report_name: str):
-    safe = Path(report_name).name
-    path = REPORTS_DIR / safe
-    if not path.exists():
-        raise HTTPException(status_code=404, detail="Отчет не найден")
-    return FileResponse(
-        path,
-        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        filename=safe,
-    )
+# @app.get("/api/report/{report_name}")
+# async def download_report(report_name: str):
+#     safe = Path(report_name).name
+#     path = REPORTS_DIR / safe
+#     if not path.exists():
+#         raise HTTPException(status_code=404, detail="Отчет не найден")
+#     return FileResponse(
+#         path,
+#         media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+#         filename=safe,
+#     )
 
 @app.get("/login", response_class=HTMLResponse)
 async def login_page(request: Request):
