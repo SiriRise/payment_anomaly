@@ -363,6 +363,7 @@ def table_record(table: dict, page: int, doc_idx: int, matcher: Matcher) -> dict
 
 
 def classify_table(table_rec: dict) -> dict:
+    """Тип таблицы → пакет правил в БД. Формулы только для billing и odn."""
     cells = table_rec.get("cells_data", [])
     if not cells:
         table_rec.update({"table_type": "empty", "is_target": False, "max_col": 0})
@@ -371,22 +372,42 @@ def classify_table(table_rec: dict) -> dict:
     max_col = max((c.get("col_num", 0) for c in cells), default=0)
     table_rec["max_col"] = max_col
 
-    table_words = set()
+    words: set[str] = set()
     for c in cells:
         if c.get("row_num"):
-            table_words.update(re.findall(r'[а-яё./,:]+', c.get("text", "").strip().lower()))
+            words.update(re.findall(r"[а-яё]+", (c.get("text") or "").lower()))
 
-    print(table_words)
+    blob = " ".join(words)
 
-    # === 1. РАСЧЁТНЫЕ ТАБЛИЦЫ (счета, акты, начисления) ===
-    billing_keywords = {"всего:", "итого:", "инн", "бик", "кпп"}
-    if billing_keywords & table_words:
+    # ОДН / общедомовые (раздел 3.3, ~12 кол.)
+    if 9 <= max_col <= 13 and ({"одн", "общедомов"} & words or "коммунальн" in blob):
+        table_rec.update({"table_type": "odn", "is_target": True})
+        return table_rec
+
+    # Справочные блоки — без формул
+    if {"показан", "ипу", "счетчик", "счётчик"} & words:
+        table_rec.update({"table_type": "meters", "is_target": False})
+        return table_rec
+    if {"перерасчет", "перерасчёт", "история"} & words:
+        table_rec.update({"table_type": "reference", "is_target": False})
+        return table_rec
+
+    # Сводка получателей (мало колонок)
+    if max_col <= 8 and ({"получат", "капремонт", "капитальный"} & words or "оплате" in blob):
+        table_rec.update({"table_type": "summary", "is_target": False})
+        return table_rec
+
+    # Расчётная сетка (раздел 3.1, 12+ кол.)
+    if max_col >= 12 and (
+        {"тариф", "начислен", "объем", "объём", "услуг"} & words
+        or {"инн", "бик", "кпп"} & words
+    ):
         table_rec.update({"table_type": "billing", "is_target": True})
         return table_rec
 
-    communal_keywords = {"коммунального"}
-    if communal_keywords & table_words:
-        table_rec.update({"table_type": "communal", "is_target": True})
+    # Отдельный поставщик (энерго и т.п.) — без построчных формул
+    if 6 <= max_col <= 11 and {"энерг", "электр", "тепло"} & words:
+        table_rec.update({"table_type": "supplier", "is_target": False})
         return table_rec
 
     table_rec.update({"table_type": "unknown", "is_target": False})

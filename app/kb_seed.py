@@ -4,6 +4,12 @@ from __future__ import annotations
 
 import json
 
+# Пропуск служебных строк в расчётной сетке
+_BILLING_SKIP = {
+    "skip_if_col1_in": ["итого:", "всего:"],
+    "skip_col1_contains": ["инн", "огрн", "р/с", "к оплате"],
+}
+
 
 def seed_knowledge_base(conn) -> None:
     with conn.cursor() as cur:
@@ -40,7 +46,7 @@ def seed_knowledge_base(conn) -> None:
         packages = [
             ("global_validation", "Общие проверки (шапка, QR, сверки)", None, None, 0.50),
             ("billing_15", "Расчётная таблица 15 кол.", "billing", 15, 0.50),
-            ("communal_12", "Коммунальная таблица 12 кол.", "communal", 12, 0.50),
+            ("odn_12", "ОДН / общедомовые 12 кол.", "odn", 12, 0.50),
         ]
         pkg_ids = {}
         for code, name, ttype, mcol, tol in packages:
@@ -56,7 +62,7 @@ def seed_knowledge_base(conn) -> None:
 
         global_id = pkg_ids["global_validation"]
         billing_id = pkg_ids["billing_15"]
-        communal_id = pkg_ids["communal_12"]
+        odn_id = pkg_ids["odn_12"]
 
         def add_rule(pkg_id, rule_code, rule_type, definition, severity, msg, order):
             cur.execute(
@@ -239,6 +245,7 @@ def seed_knowledge_base(conn) -> None:
             "col7_product",
             "column_product",
             {
+                **_BILLING_SKIP,
                 "result_col": 7,
                 "factors": [{"col": 3}, {"col": 5}, {"col": 6, "default": 1}],
                 "required_cols": [7, 3, 5],
@@ -253,6 +260,7 @@ def seed_knowledge_base(conn) -> None:
             "col10_sum",
             "column_sum",
             {
+                **_BILLING_SKIP,
                 "result_col": 10,
                 "terms": [
                     {"col": 7, "sign": "+" },
@@ -271,6 +279,7 @@ def seed_knowledge_base(conn) -> None:
             "col13_subtract",
             "column_subtract",
             {
+                **_BILLING_SKIP,
                 "result_col": 13,
                 "minuend_col": 11,
                 "subtrahend_col": 12,
@@ -313,9 +322,9 @@ def seed_knowledge_base(conn) -> None:
             60,
         )
 
-        # ===== COMMUNAL 12 =====
+        # ===== ODN 12 =====
         add_rule(
-            communal_id,
+            odn_id,
             "col11_subtract_chain",
             "column_subtract_chain",
             {
@@ -332,7 +341,7 @@ def seed_knowledge_base(conn) -> None:
             20,
         )
         add_rule(
-            communal_id,
+            odn_id,
             "col11_product",
             "column_product",
             {
@@ -347,7 +356,7 @@ def seed_knowledge_base(conn) -> None:
             25,
         )
         add_rule(
-            communal_id,
+            odn_id,
             "col12_divide_multiply",
             "column_divide_multiply",
             {
@@ -363,15 +372,22 @@ def seed_knowledge_base(conn) -> None:
             30,
         )
 
-        # assignments
-        cur.execute(
-            """
-            INSERT INTO rule_package_assignments (table_type, max_col, package_id)
-            VALUES ('billing', 15, %s), ('communal', 12, %s)
-            ON CONFLICT (table_type, max_col) DO NOTHING
-            """,
-            (billing_id, communal_id),
-        )
+        # assignments: billing@15 покрывает 12–16 кол.; odn@12 — 9–13 кол.
+        for ttype, mcol, pid in [
+            ("billing", 15, billing_id),
+            ("billing", 14, billing_id),
+            ("billing", 16, billing_id),
+            ("odn", 12, odn_id),
+            ("odn", 11, odn_id),
+            ("odn", 10, odn_id),
+        ]:
+            cur.execute(
+                """
+                INSERT INTO rule_package_assignments (table_type, max_col, package_id)
+                VALUES (%s, %s, %s) ON CONFLICT (table_type, max_col) DO NOTHING
+                """,
+                (ttype, mcol, pid),
+            )
 
         # default admin user
         cur.execute(
@@ -382,4 +398,38 @@ def seed_knowledge_base(conn) -> None:
             """
         )
 
+    conn.commit()
+
+
+def ensure_table_type_profiles(conn) -> None:
+    """Добавляет назначения профилей для существующих БД (без пересоздания правил)."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT DISTINCT ON (code) code, id FROM rule_packages
+            WHERE code IN ('billing_15', 'odn_12', 'communal_12') AND status = 'published'
+            ORDER BY code, version DESC
+            """
+        )
+        by_code = dict(cur.fetchall())
+        billing_id = by_code.get("billing_15")
+        odn_id = by_code.get("odn_12") or by_code.get("communal_12")
+        if not billing_id and not odn_id:
+            return
+
+        pairs: list[tuple[str, int, int]] = []
+        if billing_id:
+            pairs += [("billing", mc, billing_id) for mc in (14, 15, 16)]
+        if odn_id:
+            pairs += [("odn", mc, odn_id) for mc in (10, 11, 12)]
+            pairs.append(("communal", 12, odn_id))
+
+        for ttype, mcol, pid in pairs:
+            cur.execute(
+                """
+                INSERT INTO rule_package_assignments (table_type, max_col, package_id)
+                VALUES (%s, %s, %s) ON CONFLICT (table_type, max_col) DO NOTHING
+                """,
+                (ttype, mcol, pid),
+            )
     conn.commit()

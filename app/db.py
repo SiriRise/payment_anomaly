@@ -30,9 +30,10 @@ def ensure_tables() -> None:
         with conn.cursor() as cur:
             _run_schema(cur)
         conn.commit()
-        from kb_seed import seed_knowledge_base
+        from kb_seed import ensure_table_type_profiles, seed_knowledge_base
 
         seed_knowledge_base(conn)
+        ensure_table_type_profiles(conn)
     finally:
         _connection_pool.putconn(conn)
 
@@ -481,6 +482,48 @@ def delete_rule_definition(rule_id: int) -> None:
     try:
         with conn.cursor() as cur:
             cur.execute("DELETE FROM rule_definitions WHERE id = %s", (rule_id,))
+        conn.commit()
+    finally:
+        _connection_pool.putconn(conn)
+
+
+def create_rule_package(
+    code: str,
+    name: str,
+    table_type: str | None = None,
+    max_col: int | None = None,
+    tolerance: float = 0.5,
+) -> int:
+    conn = _connection_pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO rule_packages (code, name, table_type, max_col, status, tolerance, published_at)
+                VALUES (%s, %s, %s, %s, 'published', %s, NOW())
+                RETURNING id
+                """,
+                (code, name, table_type, max_col, tolerance),
+            )
+            pid = cur.fetchone()[0]
+        conn.commit()
+        return pid
+    finally:
+        _connection_pool.putconn(conn)
+
+
+def assign_package(table_type: str, max_col: int, package_id: int) -> None:
+    conn = _connection_pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO rule_package_assignments (table_type, max_col, package_id)
+                VALUES (%s, %s, %s)
+                ON CONFLICT (table_type, max_col) DO UPDATE SET package_id = EXCLUDED.package_id
+                """,
+                (table_type, max_col, package_id),
+            )
         conn.commit()
     finally:
         _connection_pool.putconn(conn)
