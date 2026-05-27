@@ -5,7 +5,8 @@ from datetime import time, datetime
 from dotenv import load_dotenv
 from sqlalchemy import create_engine
 from sqlalchemy.orm import declarative_base, sessionmaker
-from models import Document, User, Page, ValidationReport
+from models import Document, User, Page, ValidationReport, AnomalyIndex, ErrorDefinition, FormulaRule
+from sqlalchemy import func  # Не забудьте импортировать func вверху файла
 
 load_dotenv()
 
@@ -88,7 +89,7 @@ def create_page_record(
 # === 3. РАБОТА С ОТЧЕТАМИ ВАЛИДАЦИИ ===
 
 def save_validation_report(doc_id: int, payload: dict):
-    """Сохраняет или перезаписывает агрегированный JSON-отчет по документу."""
+    """Сохраняет или перезаписывает отчет о валидации для конкретного документа."""
     with SessionLocal() as session:
         report = session.query(ValidationReport).filter(ValidationReport.doc_id == doc_id).first()
         if report:
@@ -102,17 +103,116 @@ def save_validation_report(doc_id: int, payload: dict):
         session.commit()
 
 
-# === 4. ВЫБОРКА ИСТОРИИ И ПРАВА ДОСТУПА (API & ИНТЕРФЕЙС) ===
+# db.py (Добавьте в конец файла)
 
-def get_document_checks_history(user_id: int) -> tuple[list, bool]:
+def save_anomaly_index(doc_id: int, payload: dict):
+    """
+    Парсит готовый отчет о валидации (payload) и записывает
+    все обнаруженные аномалии в отдельную таблицу anomaly_index.
+    """
+    # Карта сопоставления типов ошибок с категориями для entity_ref
+    ANOMALY_REF_MAP = {
+        'header_missing_fields': 'шапка',
+        'header_qr_mismatch': 'шапка',
+        'table_qr_mismatch': 'таблица',
+        'no_tables': 'таблица',
+        'no_qr': 'qr',
+        'no_table_match': 'таблица',
+        'table_missing_fields': 'таблица',
+        'qr_missing_fields': 'qr',
+        'data_missing_field': 'шапка',
+        'formula_mismatch': 'формула',
+        'parse_mismatch': 'таблица'
+    }
 
     with SessionLocal() as session:
+        # 1. Очищаем старые аномалии для этого документа
+        session.query(AnomalyIndex).filter(AnomalyIndex.doc_id == doc_id).delete()
+
+        # 2. Извлекаем и записываем новые аномалии
+        sub_docs = payload.get("sub_documents") or []
+        for sub in sub_docs:
+
+            # А) Обрабатываем расхождения (Discrepancies)
+            discrepancies = sub.get("discrepancies") or []
+            for d in discrepancies:
+                anomaly_type = d.get("type")
+                entity_ref = ANOMALY_REF_MAP.get(anomaly_type, 'таблица')
+
+                anomaly = AnomalyIndex(
+                    doc_id=doc_id,
+                    page_num=d.get("page"),
+                    anomaly_type=anomaly_type,
+                    applied_field_rule_id=None,
+                    applied_formula_rule_id=None,
+                    entity_ref=entity_ref,
+                    short_desc=d.get("msg")
+                )
+                session.add(anomaly)
+
+            # Б) Обрабатываем формульные ошибки (Formula Errors)
+            formula_errors = sub.get("formula_errors") or []
+            for err_block in formula_errors:
+                page_num = err_block.get("page")
+                inner_errors = err_block.get("errors") or []
+                for ie in inner_errors:
+                    anomaly_type = ie.get("type")
+                    entity_ref = ANOMALY_REF_MAP.get(anomaly_type, 'формула')
+
+                    anomaly = AnomalyIndex(
+                        doc_id=doc_id,
+                        page_num=page_num,
+                        anomaly_type=anomaly_type,
+                        applied_field_rule_id=None,
+                        applied_formula_rule_id=ie.get("rule_id"),
+                        entity_ref=entity_ref,
+                        short_desc=ie.get("msg")
+                    )
+                    session.add(anomaly)
+
+        session.commit()
+
+
+
+# === 4. ВЫБОРКА ИСТОРИИ И ПРАВА ДОСТУПА (API & ИНТЕРФЕЙС) ===
+
+# def get_document_checks_history(user_id: int) -> tuple[list, bool]:
+#
+#     with SessionLocal() as session:
+#         user = session.query(User).filter(User.id == user_id).first()
+#         if not user:
+#             return [], False
+#
+#         is_admin = (user.role == 'admin')
+#
+#         query = session.query(Document, User.login).join(
+#             User, Document.user_id == User.id
+#         )
+#
+#         if not is_admin:
+#             query = query.filter(Document.user_id == user_id)
+#
+#         return query.order_by(Document.uploaded_at.desc()).all(), is_admin
+
+
+# db.py
+
+
+
+def get_document_checks_history(user_id: int) -> tuple[list, bool]:
+    """
+    Возвращает историю проверок документов, имя автора
+    и агрегированную статистику найденных аномалий по категориям.
+    """
+    with SessionLocal() as session:
+        # 1. Проверяем роль пользователя
         user = session.query(User).filter(User.id == user_id).first()
         if not user:
             return [], False
 
         is_admin = (user.role == 'admin')
 
+        # 2. Выполняем JOIN документов и пользователей
         query = session.query(Document, User.login).join(
             User, Document.user_id == User.id
         )
@@ -120,7 +220,36 @@ def get_document_checks_history(user_id: int) -> tuple[list, bool]:
         if not is_admin:
             query = query.filter(Document.user_id == user_id)
 
-        return query.order_by(Document.uploaded_at.desc()).all(), is_admin
+        results = query.order_by(Document.uploaded_at.desc()).all()
+
+        # 3. Для каждого документа собираем статистику аномалий из таблицы anomaly_index
+        final_list = []
+        for doc, uploader_login in results:
+            counts_query = session.query(
+                AnomalyIndex.entity_ref,
+                func.count(AnomalyIndex.anomaly_id)
+            ).filter(
+                AnomalyIndex.doc_id == doc.doc_id
+            ).group_by(
+                AnomalyIndex.entity_ref
+            ).all()
+
+            # Превращаем результаты запроса в словарь, например: {"таблица": 5, "формула": 2}
+            anomaly_counts = {ref: count for ref, count in counts_query if ref}
+
+            # Добавляем словарь третьим элементом в кортеж
+            final_list.append((doc, uploader_login, anomaly_counts))
+
+        return final_list, is_admin
+
+
+
+
+
+
+
+
+
 
 
 def get_document_compiled_view(doc_id: int, user_id: int) -> dict | None:
@@ -204,3 +333,51 @@ def get_document_compiled_view(doc_id: int, user_id: int) -> dict | None:
         "filename": doc.filename,
         "pages": final_pages
     }
+
+
+# db.py (Добавьте в самый конец файла)
+
+def get_formula_rules() -> list[dict]:
+    """Возвращает список всех правил формул из базы данных."""
+    with SessionLocal() as session:
+        rules = session.query(FormulaRule).all()
+        return [
+            {
+                "rule_id": r.rule_id,
+                "table_type": r.table_type,
+                "max_cols": r.max_cols,
+                "target_col": r.target_col,
+                "formula_expr": r.formula_expr
+            }
+            for r in rules
+        ]
+
+
+# db.py (Добавьте в конец файла)
+
+def get_error_definitions() -> dict[str, dict]:
+    """
+    Возвращает весь справочник определений ошибок из базы данных
+    в виде быстрого словаря для O(1) поиска.
+    """
+    with SessionLocal() as session:
+        defs = session.query(ErrorDefinition).all()
+        return {
+            d.error_type: {
+                "display_name": d.display_name,
+                "default_severity": d.default_severity,
+                "category": d.category,
+                "is_active": d.is_active
+            }
+            for d in defs
+        }
+
+
+
+
+# db.py (Добавьте эту функцию в самый конец файла)
+
+def get_user_by_id(user_id: int) -> User | None:
+    """Возвращает объект пользователя по его уникальному ID."""
+    with SessionLocal() as session:
+        return session.query(User).filter(User.id == user_id).first()

@@ -78,6 +78,8 @@
         </a>
       </div>
 
+      <!-- templates/checks.html -->
+
       <div class="table-container">
         {% if documents %}
         <table>
@@ -85,23 +87,22 @@
             <tr>
               <th style="width: 80px;">ID</th>
               {% if is_admin %}
-              <!-- Показываем колонку только для администратора -->
               <th style="width: 150px;">Пользователь</th>
               {% endif %}
               <th>Название файла</th>
               <th style="width: 100px; text-align: center;">Страниц</th>
-              <th style="width: 150px;">Статус</th>
-              <th style="width: 200px;">Дата загрузки</th>
-              <th style="width: 150px;">Время анализа</th>
-                <th style="width: 120px; text-align: center;">Действие</th> <!-- ДОБАВИТЬ ЭТО -->
+              <th style="width: 120px;">Статус</th>
+              <th style="width: 180px;">Дата загрузки</th>
+              <th style="width: 120px;">Время анализа</th>
+              <th style="width: 180px;">Найдено ошибок</th> <!-- ДОБАВЛЕННЫЙ ЗАГОЛОВОК -->
+              <th style="width: 120px; text-align: center;">Действие</th>
             </tr>
           </thead>
           <tbody>
-            {% for doc, uploader_login in documents %}
+            {% for doc, uploader_login, anomaly_counts in documents %}
             <tr>
               <td style="color: var(--text-muted); font-weight: 500;">#{{ doc.doc_id }}</td>
               {% if is_admin %}
-              <!-- Выводим имя загрузившего пользователя для администратора -->
               <td style="font-weight: 600; color: var(--primary);">{{ uploader_login }}</td>
               {% endif %}
               <td style="font-weight: 500; word-break: break-all;">{{ doc.filename }}</td>
@@ -117,7 +118,27 @@
               </td>
               <td>{{ doc.uploaded_at.strftime('%d.%m.%Y %H:%M') if doc.uploaded_at else '—' }}</td>
               <td>{{ doc.processing_sec.strftime('%H:%M:%S') if doc.processing_sec else '—' }}</td>
-                <td style="text-align: center;">
+
+              <!-- === НОВАЯ КОЛОНКА С СТАТИСТИКОЙ ОШИБОК === -->
+              <td>
+                {% if anomaly_counts %}
+                  <div style="display: flex; flex-direction: column; gap: 4px; font-size: 13px;">
+                    {% for ref, count in anomaly_counts.items() %}
+                      <span style="font-weight: 500; color: #4b5563;">
+                        {{ ref }} ({{ count }})
+                      </span>
+                    {% endfor %}
+                  </div>
+                {% else %}
+                  {% if doc.status == 'completed' %}
+                    <span style="color: var(--success); font-weight: 600; font-size: 13px;">✅ Ошибок нет</span>
+                  {% else %}
+                    <span style="color: var(--text-muted); font-size: 13px;">—</span>
+                  {% endif %}
+                {% endif %}
+              </td>
+
+              <td style="text-align: center;">
                 {% if doc.status == 'completed' %}
                   <a href="/checks/{{ doc.doc_id }}" style="text-decoration: none;">
                     <button type="button" class="btn btn-primary" style="padding: 6px 12px; font-size: 12px;">Подробнее</button>

@@ -1,7 +1,7 @@
 import re
 import sys
 from collections import defaultdict
-
+import db
 from state import DocProcessingState
 
 
@@ -214,11 +214,7 @@ def parese_row(row_cells, max_col, type_table):
 
 
 
-
-
-
-
-
+# validate_3.py
 
 def check_table_formulas(tables: list, state: DocProcessingState) -> dict:
     doc_context = {
@@ -228,22 +224,21 @@ def check_table_formulas(tables: list, state: DocProcessingState) -> dict:
         "stats": state.stats
     }
 
+    try:
+        db_rules = db.get_formula_rules()
+    except Exception as e:
+        print(f"Ошибка загрузки формул из БД: {e}")
+        db_rules = []
+
     for table in tables:
         page_num = table.get('page')
-
-
         if page_num <= 0:
             continue
         table_idx = table.get('table_idx')
         class_table = table.get('table_type')
         max_col = table.get("max_col")
 
-        print(class_table, table_idx, max_col)
-
-
-
         cells = table.get('cells_data', [])
-
         if not cells:
             continue
 
@@ -256,30 +251,21 @@ def check_table_formulas(tables: list, state: DocProcessingState) -> dict:
         if not rows:
             continue
 
+        # Фильтруем подходящие правила
+        matching_rules = [
+            r for r in db_rules
+            if r["table_type"] == class_table and r["max_cols"] == max_col
+        ]
 
         for r_num, row_cells in sorted(rows.items()):
-
-
             row_values = parese_row(row_cells=row_cells, max_col=max_col, type_table=class_table)
 
-            c1  = row_values.get(1)
-            c2  = row_values.get(2)
-            c3  = row_values.get(3)
-            c4  = row_values.get(4)
-            c5  = row_values.get(5)
-            c6  = row_values.get(6)
-            c7  = row_values.get(7)
-            c8  = row_values.get(8)
-            c9  = row_values.get(9)
-            c10 = row_values.get(10)
-            c11 = row_values.get(11)
-            c12 = row_values.get(12)
-            c13 = row_values.get(13)
+            # --- А) Накопление Итогов по документу ---
+            c1 = row_values.get(1)
+            c6 = row_values.get(6)
+            c9 = row_values.get(9)
             c14 = row_values.get(14)
-            #print(row_cells)
-            print(c1,c2,c3,c4,c5,c6,c7,c8,c9,c10,c11,c12,c13,c14)
             c1_str = c1.lower() if isinstance(c1, str) else ""
-
 
             if "всего:" in c1_str:
                 target_val = c14 if c14 is not None else (c9 if c9 is not None else "")
@@ -287,8 +273,6 @@ def check_table_formulas(tables: list, state: DocProcessingState) -> dict:
                     "page": page_num, "table_idx": table_idx, "row": r_num,
                     "target_val": target_val
                 })
-
-
 
             if c1_str == "итого:":
                 if c14 is not None:
@@ -298,136 +282,61 @@ def check_table_formulas(tables: list, state: DocProcessingState) -> dict:
                 if c6 is not None:
                     doc_context["sumITOG"] += c6
 
+            # --- Б) Динамическая проверка внутристрочных формул по правилам из БД ---
+            row_errors = []
 
-            if class_table == "billing" and max_col == 15:
+            for rule in matching_rules:
+                target_col = rule["target_col"]
+                formula_expr = rule["formula_expr"]
 
-                row_errors = []
+                # ==========================================
+                # ИСКЛЮЧЕНИЕ: Не проверяем формулу 14-й колонки для строк итогов и всего
+                # ==========================================
+                if target_col == 14 and any(word in c1_str for word in ["итого", "всего"]):
+                    continue
 
-                if c7 is not None and c3 is not None and c5 is not None:
-                    calc = (c3 or 0) * (c5 or 0) * (c6 or 1)
-                    diff = abs(calc - c7)
-                    if diff > 0.50:
-                        row_errors.append({
-                            "type": ERR_FORMULA,
-                            "msg": f"Не сходится формула: 7 = 3 * 5 * 6\nПо расчетам: {calc}, в таблице: {c7}",
-                            "expected": calc,
-                            "actual": c7,
-                            "diff": diff,
-                            "severity": 4
-                        })
+                # Ищем, какие колонки требуются для формулы
+                required_vars = re.findall(r'col\d+', formula_expr)
+                required_cols = [int(v.replace("col", "")) for v in required_vars]
 
-                if c7 is not None and c10 is not None:
-                    calc = (c7 or 0) + (c8 or 0) - (c9 or 0)
-                    diff = abs(calc - c10)
-                    if diff > 0.50:
-                        row_errors.append({
-                            "type": ERR_FORMULA,
-                            "msg": f"Не сходится формула: 10 = 7 + 8 - 9\nПо расчетам: {calc}, в таблице: {c10}",
-                            "expected": calc,
-                            "actual": c10,
-                            "diff": diff,
-                            "severity": 4
-                        })
+                # Пропускаем, если нет целевой колонки или обязательных слагаемых
+                if target_col not in row_values or not all(c in row_values for c in required_cols):
+                    continue
 
-                if c11 is not None and c12 is not None and c13 is not None:
-                    calc = (c11 or 0) - (c12 or 0)
-                    diff = abs(calc - c13)
-                    if diff > 0.50:
-                        row_errors.append({
-                            "type": ERR_FORMULA,
-                            "msg": f"Не сходится формула: 13 = 11 - 12\nПо расчетам: {calc}, в таблице: {c13}",
-                            "expected": calc,
-                            "actual": c13,
-                            "diff": diff,
-                            "severity": 4
-                        })
+                # Строим контекст переменных для безопасного выполнения (eval)
+                context = {}
+                context["col1"] = c1_str  # Передаем имя услуги для гибких формул
+                for col_idx in range(2, max_col + 1):
+                    context[f"col{col_idx}"] = float(row_values.get(col_idx, 0.0) or 0.0)
 
-                if c10 is not None and c14 is not None and c13 is not None:
-                    if c1_str not in ["итого:", "всего:"] and c13 < 0 and c14!=0:
-                        row_errors.append({
-                            "type": ERR_FORMULA,
-                            "msg": f"13 отрицательное 14 должно быть 0\nВ таблице: {c14}",
-                            "expected": 0,
-                            "actual": c14,
-                            "diff": None,
-                            "severity": 4
-                        })
-                    elif c13 > 0:
-                        calc = c10 + (c13 or 0)
-                        diff = abs(calc - c14)
-                        if diff > 0.50:
-                            row_errors.append({
-                                "type": ERR_FORMULA,
-                                "msg": f"Не сходится формула: 14 = 10 + 13\nПо расчетам: {calc}, в таблице: {c14}",
-                                "expected": calc,
-                                "actual": c14,
-                                "diff": diff,
-                                "severity": 4
-                            })
+                # Безопасно вычисляем формулу
+                try:
+                    calc = eval(formula_expr, {"__builtins__": None}, context)
+                except Exception:
+                    continue
 
-                if row_errors:
-                    doc_context["stats"]["errors_count"] += len(row_errors)
-                    doc_context["errors"].append({
-                        "table_idx": table_idx, "page": page_num, "row": r_num,
-                        "errors": row_errors
+                actual_val = float(row_values[target_col] or 0.0)
+                diff = abs(calc - actual_val)
+
+                if diff > 0.50:
+                    row_errors.append({
+                        "type": ERR_FORMULA,
+                        "msg": f"Не сходится формула в колонке: {target_col}\nПо расчетам: {calc:.2f}, в таблице: {actual_val:.2f}",
+                        "expected": calc,
+                        "actual": actual_val,
+                        "diff": diff,
+                        "rule_id": rule['rule_id']
                     })
-                else:
-                    doc_context["stats"]["rows_checked"] += 1
 
-
-            if max_col == 12:
-                row_errors = []
-
-                if c11 is not None:
-                    if c3 == 0 or c4 == 0 or c3 is None or c4 is None or c6 is not None:
-                        if c6 is not None and c7 is not None and c8 is not None and c9 is not None:
-                            calc = c6 - c7 - c8 - c9
-                            diff = abs(calc - c11)
-                            if diff > 0.50:
-                                row_errors.append({
-                                    "type": ERR_FORMULA,
-                                    "msg": f"Не сходится формула: 11 = 6 - 7 - 8 - 9\nПо расчетам: {calc}, в таблице: {c11}",
-                                    "expected": calc,
-                                    "actual": c11,
-                                    "diff": diff,
-                                    "severity": 4
-                                })
-
-                    else:
-                        calc = c3 * c4
-                        diff = abs(calc - c11)
-                        if diff > 0.50:
-                            row_errors.append({
-                                "type": ERR_FORMULA,
-                                "msg": f"Не сходится формула: 11 = 3 * 4\nПо расчетам: {calc}, в таблице: {c11}",
-                                "expected": calc,
-                                "actual": c11,
-                                "diff": diff,
-                                "severity": 4
-                            })
-
-                if c12 is not None and c11 is not None:
-                    calc = c11 / c5 * c10
-                    diff = abs(calc - c12)
-                    if diff > 0.50:
-                        row_errors.append({
-                            "type": ERR_FORMULA,
-                            "msg": f"Не сходится формула: 12 = 11 / 5 * 10\nПо расчетам: {calc}, в таблице: {c12}",
-                            "expected": calc,
-                            "actual": c12,
-                            "diff": diff,
-                            "severity": 4
-                        })
-
-
-                if row_errors:
-                    doc_context["stats"]["errors_count"] += len(row_errors)
-                    doc_context["errors"].append({
-                        "table_idx": table_idx, "page": page_num, "row": r_num,
-                        "errors": row_errors
-                    })
-                else:
-                    doc_context["stats"]["rows_checked"] += 1
+            # Записываем ошибки строки, если они обнаружены
+            if row_errors:
+                doc_context["stats"]["errors_count"] += len(row_errors)
+                doc_context["errors"].append({
+                    "table_idx": table_idx, "page": page_num, "row": r_num,
+                    "errors": row_errors
+                })
+            else:
+                doc_context["stats"]["rows_checked"] += 1
 
     state.sum_itog = doc_context["sumITOG"]
     state.pending_totals = doc_context["pending_totals"]
@@ -437,10 +346,266 @@ def check_table_formulas(tables: list, state: DocProcessingState) -> dict:
     return doc_context
 
 
-def finalize_formula_validation(doc_context: dict) -> list:
-    total_sum = doc_context["sumITOG"]
+
+
+
+# def check_table_formulas(tables: list, state: DocProcessingState) -> dict:
+#     doc_context = {
+#         "sumITOG": state.sum_itog,
+#         "pending_totals": state.pending_totals,
+#         "errors": state.errors,
+#         "stats": state.stats
+#     }
+#
+#     for table in tables:
+#         page_num = table.get('page')
+#
+#
+#         if page_num <= 0:
+#             continue
+#         table_idx = table.get('table_idx')
+#         class_table = table.get('table_type')
+#         max_col = table.get("max_col")
+#
+#         print(class_table, table_idx, max_col)
+#
+#
+#
+#         cells = table.get('cells_data', [])
+#
+#         if not cells:
+#             continue
+#
+#         rows = {}
+#         for cell in cells:
+#             r = cell.get('row_num')
+#             if r is not None:
+#                 rows.setdefault(r, []).append(cell)
+#
+#         if not rows:
+#             continue
+#
+#
+#         for r_num, row_cells in sorted(rows.items()):
+#
+#
+#             row_values = parese_row(row_cells=row_cells, max_col=max_col, type_table=class_table)
+#
+#             c1  = row_values.get(1)
+#             c2  = row_values.get(2)
+#             c3  = row_values.get(3)
+#             c4  = row_values.get(4)
+#             c5  = row_values.get(5)
+#             c6  = row_values.get(6)
+#             c7  = row_values.get(7)
+#             c8  = row_values.get(8)
+#             c9  = row_values.get(9)
+#             c10 = row_values.get(10)
+#             c11 = row_values.get(11)
+#             c12 = row_values.get(12)
+#             c13 = row_values.get(13)
+#             c14 = row_values.get(14)
+#             #print(row_cells)
+#             print(c1,c2,c3,c4,c5,c6,c7,c8,c9,c10,c11,c12,c13,c14)
+#             c1_str = c1.lower() if isinstance(c1, str) else ""
+#
+#
+#             if "всего:" in c1_str:
+#                 target_val = c14 if c14 is not None else (c9 if c9 is not None else "")
+#                 doc_context["pending_totals"].append({
+#                     "page": page_num, "table_idx": table_idx, "row": r_num,
+#                     "target_val": target_val
+#                 })
+#
+#
+#
+#             if c1_str == "итого:":
+#                 if c14 is not None:
+#                     doc_context["sumITOG"] += c14
+#
+#             if "сумма к оплате" in c1_str:
+#                 if c6 is not None:
+#                     doc_context["sumITOG"] += c6
+#
+#
+#             if class_table == "billing" and max_col == 15:
+#
+#                 row_errors = []
+#
+#                 if c7 is not None and c3 is not None and c5 is not None:
+#                     calc = (c3 or 0) * (c5 or 0) * (c6 or 1)
+#                     diff = abs(calc - c7)
+#                     if diff > 0.50:
+#                         row_errors.append({
+#                             "type": ERR_FORMULA,
+#                             "msg": f"Не сходится формула: 7 = 3 * 5 * 6\nПо расчетам: {calc}, в таблице: {c7}",
+#                             "expected": calc,
+#                             "actual": c7,
+#                             "diff": diff,
+#                             "severity": 4
+#                         })
+#
+#                 if c7 is not None and c10 is not None:
+#                     calc = (c7 or 0) + (c8 or 0) - (c9 or 0)
+#                     diff = abs(calc - c10)
+#                     if diff > 0.50:
+#                         row_errors.append({
+#                             "type": ERR_FORMULA,
+#                             "msg": f"Не сходится формула: 10 = 7 + 8 - 9\nПо расчетам: {calc}, в таблице: {c10}",
+#                             "expected": calc,
+#                             "actual": c10,
+#                             "diff": diff,
+#                             "severity": 4
+#                         })
+#
+#                 if c11 is not None and c12 is not None and c13 is not None:
+#                     calc = (c11 or 0) - (c12 or 0)
+#                     diff = abs(calc - c13)
+#                     if diff > 0.50:
+#                         row_errors.append({
+#                             "type": ERR_FORMULA,
+#                             "msg": f"Не сходится формула: 13 = 11 - 12\nПо расчетам: {calc}, в таблице: {c13}",
+#                             "expected": calc,
+#                             "actual": c13,
+#                             "diff": diff,
+#                             "severity": 4
+#                         })
+#
+#                 if c10 is not None and c14 is not None and c13 is not None:
+#                     if c1_str not in ["итого:", "всего:"] and c13 < 0 and c14!=0:
+#                         row_errors.append({
+#                             "type": ERR_FORMULA,
+#                             "msg": f"13 отрицательное 14 должно быть 0\nВ таблице: {c14}",
+#                             "expected": 0,
+#                             "actual": c14,
+#                             "diff": None,
+#                             "severity": 4
+#                         })
+#                     elif c13 > 0:
+#                         calc = c10 + (c13 or 0)
+#                         diff = abs(calc - c14)
+#                         if diff > 0.50:
+#                             row_errors.append({
+#                                 "type": ERR_FORMULA,
+#                                 "msg": f"Не сходится формула: 14 = 10 + 13\nПо расчетам: {calc}, в таблице: {c14}",
+#                                 "expected": calc,
+#                                 "actual": c14,
+#                                 "diff": diff,
+#                                 "severity": 4
+#                             })
+#
+#                 if row_errors:
+#                     doc_context["stats"]["errors_count"] += len(row_errors)
+#                     doc_context["errors"].append({
+#                         "table_idx": table_idx, "page": page_num, "row": r_num,
+#                         "errors": row_errors
+#                     })
+#                 else:
+#                     doc_context["stats"]["rows_checked"] += 1
+#
+#
+#             if max_col == 12:
+#                 row_errors = []
+#
+#                 if c11 is not None:
+#                     if c3 == 0 or c4 == 0 or c3 is None or c4 is None or c6 is not None:
+#                         if c6 is not None and c7 is not None and c8 is not None and c9 is not None:
+#                             calc = c6 - c7 - c8 - c9
+#                             diff = abs(calc - c11)
+#                             if diff > 0.50:
+#                                 row_errors.append({
+#                                     "type": ERR_FORMULA,
+#                                     "msg": f"Не сходится формула: 11 = 6 - 7 - 8 - 9\nПо расчетам: {calc}, в таблице: {c11}",
+#                                     "expected": calc,
+#                                     "actual": c11,
+#                                     "diff": diff,
+#                                     "severity": 4
+#                                 })
+#
+#                     else:
+#                         calc = c3 * c4
+#                         diff = abs(calc - c11)
+#                         if diff > 0.50:
+#                             row_errors.append({
+#                                 "type": ERR_FORMULA,
+#                                 "msg": f"Не сходится формула: 11 = 3 * 4\nПо расчетам: {calc}, в таблице: {c11}",
+#                                 "expected": calc,
+#                                 "actual": c11,
+#                                 "diff": diff,
+#                                 "severity": 4
+#                             })
+#
+#                 if c12 is not None and c11 is not None:
+#                     calc = c11 / c5 * c10
+#                     diff = abs(calc - c12)
+#                     if diff > 0.50:
+#                         row_errors.append({
+#                             "type": ERR_FORMULA,
+#                             "msg": f"Не сходится формула: 12 = 11 / 5 * 10\nПо расчетам: {calc}, в таблице: {c12}",
+#                             "expected": calc,
+#                             "actual": c12,
+#                             "diff": diff,
+#                             "severity": 4
+#                         })
+#
+#
+#                 if row_errors:
+#                     doc_context["stats"]["errors_count"] += len(row_errors)
+#                     doc_context["errors"].append({
+#                         "table_idx": table_idx, "page": page_num, "row": r_num,
+#                         "errors": row_errors
+#                     })
+#                 else:
+#                     doc_context["stats"]["rows_checked"] += 1
+#
+#     state.sum_itog = doc_context["sumITOG"]
+#     state.pending_totals = doc_context["pending_totals"]
+#     state.errors = doc_context["errors"]
+#     state.stats = doc_context["stats"]
+#
+#     return doc_context
+
+
+# def finalize_formula_validation(doc_context: dict) -> list:
+#     total_sum = doc_context["sumITOG"]
+#     late_errors = []
+#     for item in doc_context["pending_totals"]:
+#         target_val = item.get("target_val")
+#
+#         diff = abs(total_sum - target_val)
+#         if target_val is not None and diff > 0.50:
+#             err = {
+#                 "table_idx": item["table_idx"],
+#                 "page": item["page"],
+#                 "row": item["row"],
+#                 "errors": [{
+#                     "type": ERR_FORMULA,
+#                     "msg": f"Сумма по всем таблицам не сходится\nПо расчетам: {total_sum}, в таблице: {target_val}",
+#                     "expected": total_sum,
+#                     "actual": target_val,
+#                     "diff": diff,
+#                     "severity": 4
+#                 }],
+#             }
+#             doc_context["errors"].append(err)
+#             doc_context["stats"]["errors_count"] += 1
+#             late_errors.append(err)
+#
+#     doc_context["pending_totals"] = []
+#     return late_errors
+
+
+# validate_3.py
+
+def finalize_formula_validation(state: DocProcessingState) -> list:
+    """
+    Принимает напрямую объект состояния и финализирует расчеты.
+    Записывает ошибки расхождения сумм прямо в стейт документа.
+    """
+    total_sum = state.sum_itog
     late_errors = []
-    for item in doc_context["pending_totals"]:
+
+    for item in state.pending_totals:
         target_val = item.get("target_val")
 
         diff = abs(total_sum - target_val)
@@ -454,15 +619,18 @@ def finalize_formula_validation(doc_context: dict) -> list:
                     "msg": f"Сумма по всем таблицам не сходится\nПо расчетам: {total_sum}, в таблице: {target_val}",
                     "expected": total_sum,
                     "actual": target_val,
-                    "diff": diff,
-                    "severity": 4
+                    "diff": diff
+
+                    # "severity": 4
                 }],
             }
-            doc_context["errors"].append(err)
-            doc_context["stats"]["errors_count"] += 1
+            # Записываем ошибку напрямую в объект состояния
+            state.errors.append(err)
+            state.stats["errors_count"] += 1
             late_errors.append(err)
 
-    doc_context["pending_totals"] = []
+    # Очищаем итоги в самом объекте состояния
+    state.pending_totals = []
     return late_errors
 
 

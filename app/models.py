@@ -43,3 +43,36 @@ class ValidationReport(Base):
     report_id: Mapped[int] = mapped_column(primary_key=True)
     doc_id: Mapped[int] = mapped_column(ForeignKey("documents.doc_id"), unique=True)
     report_payload: Mapped[dict] = mapped_column(JSON)  # NOT NULL jsonb
+
+
+
+class ErrorDefinition(Base):
+    __tablename__ = "error_definitions"
+    error_type: Mapped[str] = mapped_column(String(50), primary_key=True)
+    display_name: Mapped[str] = mapped_column(String(100))
+    default_severity: Mapped[int] = mapped_column(Integer, default=1)
+    category: Mapped[str] = mapped_column(String(100))
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class AnomalyIndex(Base):
+    __tablename__ = "anomaly_index"
+    anomaly_id: Mapped[int] = mapped_column(primary_key=True)
+    doc_id: Mapped[int] = mapped_column(ForeignKey("documents.doc_id"))
+    page_num: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    anomaly_type: Mapped[Optional[str]] = mapped_column(ForeignKey("error_definitions.error_type"), nullable=True)
+    applied_field_rule_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    applied_formula_rule_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    entity_ref: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    short_desc: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+
+# models.py (Добавьте в самый конец файла)
+
+class FormulaRule(Base):
+    __tablename__ = "formula_rules"
+    rule_id: Mapped[int] = mapped_column(primary_key=True)
+    table_type: Mapped[str] = mapped_column(String(50), default='unknown')
+    max_cols: Mapped[int] = mapped_column(Integer)
+    target_col: Mapped[int] = mapped_column(Integer)
+    formula_expr: Mapped[str] = mapped_column(Text)

@@ -109,8 +109,8 @@ def flush_document_buffer(
 
     late_errors = []
     if state.pending_totals or state.tables_cache:
-        late_errors = finalize_formula_validation(state.to_validation_context())
-
+        # late_errors = finalize_formula_validation(state.to_validation_context())
+        late_errors = finalize_formula_validation(state)
     if late_errors and target_page is not None:
         err_view = _build_validation_view(
             ner_data={"tables": state.tables_cache},
@@ -134,6 +134,131 @@ def flush_document_buffer(
 
 # === Внутренние пайплайны выполнения ===
 
+# def stream_pipeline(pdf_path: str, job_id: int, use_gpu: bool):
+#     job_id_str = str(job_id)
+#     job_img_dir = get_job_images_dir(job_id_str)
+#     state = DocProcessingState()
+#     doc_buffer: list[dict] = []
+#     completed_reports = []  # Сбор отчетов по поддокументам
+#
+#     start_time = time.time()  # ⏳ Начало отсчета времени выполнения
+#     total_pages = 0  # Изначально ставим 0
+#
+#     try:
+#         for page_data in run_search(pdf_path, job_img_dir, job_id_str):
+#             page_num = page_data.get("page")
+#             # Динамически вычисляем максимальный номер страницы
+#             if page_num > total_pages:
+#                 total_pages = page_num
+#
+#
+#             doc_idx = page_data.get("doc_idx", 0)
+#             is_new = page_data.get("is_new_doc", False)
+#
+#             if is_new and state.doc_idx > 0 and doc_buffer:
+#
+#                 # Фиксируем отчет по завершенному поддокументу
+#                 doc_report = {
+#                     "doc_idx": state.doc_idx,
+#                     "is_valid": len(state.discrepancies) == 0 and len(state.errors) == 0,
+#                     "discrepancies": list(state.discrepancies),
+#                     "formula_errors": list(state.errors),
+#                     "metadata": {
+#                         "header": state.header.get("extracted_entities", {}) if state.header else {},
+#                         "checked_tables_count": len(state.tables_cache)
+#                     }
+#                 }
+#                 completed_reports.append(doc_report)
+#
+#
+#
+#
+#
+#
+#
+#
+#                 for payload_json in flush_document_buffer(doc_buffer, state, job_id_str, ""):
+#                     yield payload_json
+#                 doc_buffer.clear()
+#                 state.reset_for_new_doc(doc_idx)
+#             elif is_new and state.doc_idx == 0:
+#                 state.doc_idx = doc_idx
+#
+#             yield json_line(EventType.STATUS, page_num, "structure", f"Документ #{doc_idx}: Поиск структур")
+#             yield json_line(EventType.STATUS, page_num, "ocr", f"Документ #{doc_idx}: Распознавание данных")
+#
+#             enriched = run_extract(job_img_dir, [page_data], use_gpu=use_gpu)
+#             if not enriched:
+#                 continue
+#             page_enriched = enriched[0]
+#
+#             yield json_line(EventType.STATUS, page_num, "ner", f"Документ #{doc_idx}: Классификация сущностей")
+#             ner_page = run_ner([page_enriched])
+#             if not ner_page:
+#                 continue
+#
+#             yield json_line(EventType.STATUS, page_num, "validation", f"Документ #{doc_idx}: Валидация данных")
+#             page_payload = process_single_page(page_enriched, ner_page, state, job_id_str, "")
+#             doc_buffer.append(page_payload)
+#
+#             db.create_page_record(
+#                 doc_id=job_id,
+#                 page_num=page_num,
+#                 image_path=f"/output-images/{job_id}/page_{page_num}_original.jpg",
+#                 ocr_payload=page_enriched,
+#                 ner_payload=ner_page
+#             )
+#
+#         # Отчет по последнему поддокументу
+#         if state.doc_idx > 0:
+#             last_doc_report = {
+#                 "doc_idx": state.doc_idx,
+#                 "is_valid": len(state.discrepancies) == 0 and len(state.errors) == 0,
+#                 "discrepancies": list(state.discrepancies),
+#                 "formula_errors": list(state.errors),
+#                 "metadata": {
+#                     "header": state.header.get("extracted_entities", {}) if state.header else {},
+#                     "checked_tables_count": len(state.tables_cache)
+#                 }
+#             }
+#             completed_reports.append(last_doc_report)
+#
+#
+#
+#
+#         for payload_json in flush_document_buffer(doc_buffer, state, job_id_str, ""):
+#             yield payload_json
+#
+#         # Рассчитываем длительность обработки
+#         elapsed_sec = int(time.time() - start_time)
+#
+#         # Сохраняем объединенный отчет в validation_report
+#         final_payload = {
+#             "is_valid": all(r["is_valid"] for r in completed_reports),
+#             "total_sub_documents": len(completed_reports),
+#             "sub_documents": completed_reports
+#         }
+#         db.save_validation_report(job_id, final_payload)
+#
+#         db.save_anomaly_index(job_id, final_payload)
+#
+#         # Сохраняем в БД статус, количество страниц и затраченное время
+#         db.update_document_completion(job_id, 'completed', total_pages, elapsed_sec)
+#         yield json_line(EventType.COMPLETE, message="Все документы обработаны")
+#
+#     except Exception as e:
+#         logger.exception("Критическая ошибка в stream_pipeline: %s", e)
+#         elapsed_sec = int(time.time() - start_time)
+#         db.update_document_completion(job_id, 'failed', total_pages, elapsed_sec)
+#         yield json.dumps({
+#             "type": EventType.ERROR,
+#             "kind": "system",
+#             "msg": f"Внутренняя ошибка обработки: {str(e)}"
+#         }) + "\n"
+
+
+# pipeline.py (Замените функцию stream_pipeline на эту)
+
 def stream_pipeline(pdf_path: str, job_id: int, use_gpu: bool):
     job_id_str = str(job_id)
     job_img_dir = get_job_images_dir(job_id_str)
@@ -151,13 +276,17 @@ def stream_pipeline(pdf_path: str, job_id: int, use_gpu: bool):
             if page_num > total_pages:
                 total_pages = page_num
 
-
             doc_idx = page_data.get("doc_idx", 0)
             is_new = page_data.get("is_new_doc", False)
 
             if is_new and state.doc_idx > 0 and doc_buffer:
+                # 1. Сначала выталкиваем буфер и стримим страницы на фронтенд.
+                # Это гарантированно вызовет finalize_formula_validation и наполнит state.errors!
+                payloads = flush_document_buffer(doc_buffer, state, job_id_str, "")
+                for payload_json in payloads:
+                    yield payload_json
 
-                # Фиксируем отчет по завершенному поддокументу
+                # 2. Теперь, когда в state.errors добавлены все финальные ошибки сумм, фиксируем отчет!
                 doc_report = {
                     "doc_idx": state.doc_idx,
                     "is_valid": len(state.discrepancies) == 0 and len(state.errors) == 0,
@@ -170,17 +299,10 @@ def stream_pipeline(pdf_path: str, job_id: int, use_gpu: bool):
                 }
                 completed_reports.append(doc_report)
 
-
-
-
-
-
-
-
-                for payload_json in flush_document_buffer(doc_buffer, state, job_id_str, ""):
-                    yield payload_json
+                # 3. Чистим буфер и сбрасываем состояние для нового документа
                 doc_buffer.clear()
                 state.reset_for_new_doc(doc_idx)
+
             elif is_new and state.doc_idx == 0:
                 state.doc_idx = doc_idx
 
@@ -209,7 +331,13 @@ def stream_pipeline(pdf_path: str, job_id: int, use_gpu: bool):
                 ner_payload=ner_page
             )
 
-        # Отчет по последнему поддокументу
+        # ПОСЛЕ ВЫХОДА ИЗ ЦИКЛА:
+        # 1. Сначала выталкиваем буфер последнего документа (это проверит последние суммы)
+        payloads = flush_document_buffer(doc_buffer, state, job_id_str, "")
+        for payload_json in payloads:
+            yield payload_json
+
+        # 2. И только теперь фиксируем отчет по последнему поддокументу
         if state.doc_idx > 0:
             last_doc_report = {
                 "doc_idx": state.doc_idx,
@@ -223,12 +351,6 @@ def stream_pipeline(pdf_path: str, job_id: int, use_gpu: bool):
             }
             completed_reports.append(last_doc_report)
 
-
-
-
-        for payload_json in flush_document_buffer(doc_buffer, state, job_id_str, ""):
-            yield payload_json
-
         # Рассчитываем длительность обработки
         elapsed_sec = int(time.time() - start_time)
 
@@ -239,10 +361,7 @@ def stream_pipeline(pdf_path: str, job_id: int, use_gpu: bool):
             "sub_documents": completed_reports
         }
         db.save_validation_report(job_id, final_payload)
-
-
-
-
+        db.save_anomaly_index(job_id, final_payload)
 
         # Сохраняем в БД статус, количество страниц и затраченное время
         db.update_document_completion(job_id, 'completed', total_pages, elapsed_sec)
@@ -257,6 +376,38 @@ def stream_pipeline(pdf_path: str, job_id: int, use_gpu: bool):
             "kind": "system",
             "msg": f"Внутренняя ошибка обработки: {str(e)}"
         }) + "\n"
+
+
+# pipeline.py (Добавьте в самый конец файла)
+
+def run_background_validation(pdf_path: str, doc_id: int, use_gpu: bool):
+    """
+    Выполняется в фоновом потоке сервера.
+    Проводит полный анализ PDF, записывает данные в БД и фиксирует время.
+    """
+    start_time = time.time()
+    total_pages = get_pdf_page_count(pdf_path)
+
+    try:
+        # 1. Сразу переводим статус в "В процессе"
+        db.update_document_status(doc_id, 'processing')
+
+        # 2. Запускаем нашу готовую синхронную валидацию (она сама запишет все страницы, отчеты и аномалии)
+        result = validate_pdf_sync(pdf_path, doc_id, use_gpu)
+
+        # 3. При успехе рассчитываем время и пишем статус 'completed'
+        elapsed_sec = int(time.time() - start_time)
+        db.update_document_completion(doc_id, 'completed', total_pages, elapsed_sec)
+        logger.info(f"Фоновая обработка документа #{doc_id} успешно завершена.")
+
+    except Exception as e:
+        logger.exception(f"Критическая ошибка фоновой обработки документа #{doc_id}: {e}")
+        elapsed_sec = int(time.time() - start_time)
+        # При сбое пишем статус 'failed'
+        db.update_document_completion(doc_id, 'failed', total_pages, elapsed_sec)
+
+
+
 
 
 def validate_pdf_sync(pdf_path: str, job_id: str, use_gpu: bool) -> dict:
@@ -274,7 +425,8 @@ def validate_pdf_sync(pdf_path: str, job_id: str, use_gpu: bool) -> dict:
         is_new = page_data.get("is_new_doc", False)
 
         if is_new and state.doc_idx > 0:
-            finalize_formula_validation(state.to_validation_context())
+            # finalize_formula_validation(state.to_validation_context())
+            finalize_formula_validation(state)
             doc_report = {
                 "doc_idx": state.doc_idx,
                 "is_valid": len(state.discrepancies) == 0 and len(state.errors) == 0,
@@ -322,7 +474,8 @@ def validate_pdf_sync(pdf_path: str, job_id: str, use_gpu: bool) -> dict:
             ner_payload=ner_page
         )
 
-    finalize_formula_validation(state.to_validation_context())
+    # finalize_formula_validation(state.to_validation_context())
+    finalize_formula_validation(state)
     if state.doc_idx > 0:
         last_doc_report = {
             "doc_idx": state.doc_idx,
@@ -345,6 +498,8 @@ def validate_pdf_sync(pdf_path: str, job_id: str, use_gpu: bool) -> dict:
         "sub_documents": completed_reports
     }
     db.save_validation_report(int(job_id), report_payload)
+
+    db.save_anomaly_index(int(job_id), report_payload)
 
     return {
         "is_valid": is_valid,
