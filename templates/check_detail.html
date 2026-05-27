@@ -1,46 +1,51 @@
+<!-- templates/check_detail.html -->
 <!doctype html>
 <html lang="ru">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Просмотр проверки</title>
+  <title>Детали проверки #{{ doc_id }}</title>
   <link rel="stylesheet" href="/static/style.css">
   <style>
-    .top-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; gap: 12px; }
-    .controls { display: flex; gap: 10px; align-items: center; margin-bottom: 16px; }
-    select { padding: 8px; border-radius: 8px; border: 1px solid #d1d5db; }
-    .viewer-layout { display: flex; gap: 24px; align-items: flex-start; }
-    .canvas-area { flex: 1; background: #fff; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; min-height: 400px; display: flex; align-items: center; justify-content: center; background-color: #f9fafb; }
-    .sidebar { width: 380px; flex-shrink: 0; display: flex; flex-direction: column; gap: 16px; max-height: 80vh; }
-    .errors-panel { background: #fff; border: 1px solid var(--border); border-radius: 12px; padding: 16px; overflow-y: auto; flex: 1; }
-    .empty { border: 1px dashed var(--border); border-radius: 12px; padding: 20px; color: var(--text-muted); background: #fff; }
+    .header-area {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 24px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 16px;
+    }
+    .doc-info {
+      font-size: 14px;
+      color: var(--text-muted);
+      margin-top: 4px;
+    }
   </style>
 </head>
 <body>
   <div class="container">
     <div class="card">
-      <div class="top-row">
+      <div class="header-area">
         <div>
-          <h1 style="margin: 0 0 4px 0;">Проверки документа</h1>
-          <div style="color:var(--text-muted);">ID: {{ document_id }}</div>
+          <h1 style="margin: 0; font-size: 22px;">Результаты анализа документа #{{ doc_id }}</h1>
+          <div class="doc-info">Файл: <strong style="color: var(--text-main);">{{ filename }}</strong></div>
         </div>
-        <a href="/checks" style="text-decoration:none;">
-          <button type="button" class="btn btn-primary">Назад к плиткам</button>
-        </a>
+
+        <div style="display: flex; gap: 12px; align-items: center;">
+          <select id="pageSelect" style="padding: 8px 12px; border-radius: 6px; border: 1px solid #e5e7eb; font-size: 14px;"></select>
+          <a href="/checks" style="text-decoration: none;">
+            <button type="button" class="btn btn-primary" style="background-color: var(--text-muted);">← К истории</button>
+          </a>
+        </div>
       </div>
 
-      {% if records %}
-        <div class="controls">
-          <label for="runSelect">Проверка:</label>
-          <select id="runSelect"></select>
-          <label for="pageSelect">Страница:</label>
-          <select id="pageSelect"></select>
-        </div>
-
+      <!-- Область просмотра -->
+      <div id="viewer" class="viewer-container" style="display: block;">
         <div class="viewer-layout">
           <div class="canvas-area">
-            <div class="canvas-wrap" id="canvasWrap"></div>
+            <div id="canvasWrap" class="canvas-wrap"></div>
           </div>
+
           <div class="sidebar">
             <div class="errors-panel">
               <h3 style="margin-top:0;">Результаты проверки</h3>
@@ -48,104 +53,92 @@
             </div>
           </div>
         </div>
-      {% else %}
-        <div class="empty">По этому документу пока нет сохраненных ошибок.</div>
-      {% endif %}
+      </div>
     </div>
   </div>
 
-  {% if records %}
-  <script id="recordsData" type="application/json">{{ records|tojson }}</script>
   <script>
-    const historyRecords = JSON.parse(document.getElementById('recordsData').textContent || '[]');
-    const runSelect = document.getElementById('runSelect');
+    // Безопасно парсим карту страниц, переданную из Python
+    const pageMap = {{ page_map_json | safe }};
+
     const pageSelect = document.getElementById('pageSelect');
     const canvasWrap = document.getElementById('canvasWrap');
     const errorsList = document.getElementById('errorsList');
 
-    function getCurrentRun() {
-      return historyRecords[Number(runSelect.value)] || { pages: [] };
-    }
-
     function renderPage(pageNum) {
-      const run = getCurrentRun();
-      const page = (run.pages || []).find(p => String(p.page) === String(pageNum));
-      if (!page) return;
+      const pg = pageMap[String(pageNum)];
+      if (!pg) return;
 
       canvasWrap.innerHTML = '';
       errorsList.innerHTML = '';
 
       const img = document.createElement('img');
-      img.src = page.image_url;
+      img.src = pg.image_url;
       img.onload = () => {
         const nw = img.naturalWidth || 1;
         const nh = img.naturalHeight || 1;
-        (page.highlights || []).forEach(h => {
-          const box = document.createElement('div');
+        (pg.highlights || []).forEach(h => {
+          const div = document.createElement('div');
           const lvl = Math.max(1, Math.min(5, h.severity || 3));
-          box.className = `box level-${lvl}`;
-          box.style.left = `${((h.x || 0) / nw) * 100}%`;
-          box.style.top = `${((h.y || 0) / nh) * 100}%`;
-          box.style.width = `${((h.w || 0) / nw) * 100}%`;
-          box.style.height = `${((h.h || 0) / nh) * 100}%`;
+          div.className = `box level-${lvl}`;
+
+          div.style.left = `${((h.x || 0) / nw) * 100}%`;
+          div.style.top = `${((h.y || 0) / nh) * 100}%`;
+          div.style.width = `${((h.w || 0) / nw) * 100}%`;
+          div.style.height = `${((h.h || 0) / nh) * 100}%`;
+
           if (h.label) {
             const label = document.createElement('div');
             label.className = 'box-label';
             label.textContent = h.label;
-            box.appendChild(label);
+            div.appendChild(label);
           }
-          canvasWrap.appendChild(box);
+          canvasWrap.appendChild(div);
         });
       };
       canvasWrap.appendChild(img);
 
-      const messages = page.messages || [];
+      const messages = pg.messages || [];
       if (messages.length === 0) {
-        const ok = document.createElement('div');
-        ok.className = 'err-item ok';
-        ok.innerHTML = '<div class="err-title">✅ Всё чисто</div><div class="err-text">Ошибок на этой странице нет.</div>';
-        errorsList.appendChild(ok);
+        const item = document.createElement('div');
+        item.className = 'err-item success';
+        item.innerHTML = `<div class="err-title">✅ Всё чисто</div><div class="err-text">Расхождений не обнаружено.</div>`;
+        errorsList.appendChild(item);
+      } else {
+        messages.forEach(m => {
+          const item = document.createElement('div');
+          item.className = 'err-item';
+          item.innerHTML = `<div class="err-title">⚠️ ${m.title || m.kind}</div><div class="err-text">${m.text || ''}</div>`;
+          errorsList.appendChild(item);
+        });
+      }
+    }
+
+    // Инициализируем выпадающий список выбора страниц на основе переданных данных
+    function init() {
+      const pageNumbers = Object.keys(pageMap).sort((a, b) => Number(a) - Number(b));
+
+      if (pageNumbers.length === 0) {
+        canvasWrap.innerHTML = '<div style="padding: 40px; color: var(--text-muted);">Страницы не найдены</div>';
         return;
       }
-      messages.forEach(m => {
-        const item = document.createElement('div');
-        item.className = 'err-item';
-        item.innerHTML = `<div class="err-title">⚠️ ${m.title || m.kind || 'Ошибка'}</div><div class="err-text">${m.text || ''}</div>`;
-        errorsList.appendChild(item);
-      });
-    }
 
-    function fillPagesAndRender() {
-      const run = getCurrentRun();
-      pageSelect.innerHTML = '';
-      (run.pages || []).forEach(p => {
+      pageNumbers.forEach(pageNum => {
         const option = document.createElement('option');
-        option.value = String(p.page);
-        option.textContent = `Страница ${p.page}`;
+        option.value = pageNum;
+        option.textContent = `Страница ${pageNum}`;
         pageSelect.appendChild(option);
       });
-      if ((run.pages || []).length > 0) {
-        pageSelect.value = String(run.pages[0].page);
-        renderPage(run.pages[0].page);
-      } else {
-        canvasWrap.innerHTML = '<div style="padding:16px;color:var(--text-muted);">В этой проверке нет страниц с ошибками.</div>';
-        errorsList.innerHTML = '';
-      }
+
+      // Автоматически рендерим первую доступную страницу
+      pageSelect.value = pageNumbers[0];
+      renderPage(pageNumbers[0]);
     }
 
-    historyRecords.forEach((r, idx) => {
-      const option = document.createElement('option');
-      option.value = String(idx);
-      option.textContent = r.checked_at;
-      runSelect.appendChild(option);
-    });
-
-    runSelect.value = '0';
-    fillPagesAndRender();
-
-    runSelect.addEventListener('change', fillPagesAndRender);
     pageSelect.addEventListener('change', (e) => renderPage(e.target.value));
+
+    // Запускаем инициализацию при загрузке страницы
+    init();
   </script>
-  {% endif %}
 </body>
 </html>

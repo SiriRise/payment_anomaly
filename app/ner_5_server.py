@@ -136,9 +136,9 @@ def create_requisites_matcher() -> Matcher:
     )
 
     rs_variants = [
-        "р/с", "р с", "p/c", "plc", "p c", "plc", "pc", "рc:", "рc", "c", "c:", "pic", "pic:", "pIс:", "pic", "рic",
+        "р/с", "р с", "p/c", "plc", "p c", "plc", "pc", "рc:", "рc", "pic", "pic:", "pIс:", "pic", "рic",
         "piс", "pc", "pс",
-        "рiс", "р/сч", "с:", "p с", "p с:", "с", "р/сч", "p/cч", "р/cч", "p/сч", "р/сч",
+        "рiс", "р/сч", "p с", "p с:", "р/сч", "p/cч", "р/cч", "p/сч", "р/сч",
 
     ]
     matcher.add(

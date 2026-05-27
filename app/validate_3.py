@@ -790,9 +790,3 @@ def run_full_validation(data: dict) -> tuple[list, dict]:
 
     return all_discrepancies, global_stats
 
-
-
-
-
-
-

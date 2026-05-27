@@ -1,16 +1,23 @@
+# state.py
 from typing import Any
+
 
 class DocProcessingState:
     """Изолированное состояние обработки документа"""
+
     def __init__(self, doc_idx: int = 0):
         self.doc_idx = doc_idx
         self.header: dict = {}
         self.sum_itog: float = 0.0
         self.pending_totals: list = []
+
+        # === ДОБАВИЛИ НАКОПЛЕНИЕ РАСХОЖДЕНИЙ ===
+        self.discrepancies: list = []
+
         self.errors: list = []
         self.tables_cache: list = []
         self.stats = {"tables_checked": 0, "rows_checked": 0, "errors_count": 0}
-        self.page_with_total: int | None = None  # 🆕 Трекаем страницу с итогом
+        self.page_with_total: int | None = None
 
     def update_header(self, new_header: dict) -> None:
         if new_header:
@@ -37,6 +44,10 @@ class DocProcessingState:
         self.doc_idx = new_doc_idx
         self.sum_itog = 0.0
         self.pending_totals = []
+
+        # Очищаем для нового документа
+        self.discrepancies = []
+
         self.errors = []
         self.tables_cache = []
         self.stats = {"tables_checked": 0, "rows_checked": 0, "errors_count": 0}
