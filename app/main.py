@@ -47,20 +47,20 @@ async def index(request: Request):
     return templates.TemplateResponse(request, "index.html", {"request": request})
 
 
-# @app.post("/api/parse")
-# async def parse_pdf_stream(
-#         request: Request,
-#         file: UploadFile = File(...),
-#         use_gpu: bool = Form(False),
-# ):
-#     user_id_str = request.cookies.get("user_id")
-#     if not user_id_str:
-#         raise HTTPException(status_code=401, detail="Требуется авторизация")
-#     if not file.filename or not is_pdf(file.filename, file.content_type):
-#         raise HTTPException(status_code=400, detail="Неверный формат файла. Требуется PDF.")
-#
-#     generator = handle_streaming_pipeline(file, int(user_id_str), use_gpu)
-#     return StreamingResponse(generator, media_type="application/x-ndjson")
+@app.post("/api/parse")
+async def parse_pdf_stream(
+        request: Request,
+        file: UploadFile = File(...),
+        use_gpu: bool = Form(False),
+):
+    user_id_str = request.cookies.get("user_id")
+    if not user_id_str:
+        raise HTTPException(status_code=401, detail="Требуется авторизация")
+    if not file.filename or not is_pdf(file.filename, file.content_type):
+        raise HTTPException(status_code=400, detail="Неверный формат файла. Требуется PDF.")
+
+    generator = handle_streaming_pipeline(file, int(user_id_str), use_gpu)
+    return StreamingResponse(generator, media_type="application/x-ndjson")
 
 
 

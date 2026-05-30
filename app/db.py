@@ -5,12 +5,12 @@ from datetime import time, datetime
 from dotenv import load_dotenv
 from sqlalchemy import create_engine
 from sqlalchemy.orm import declarative_base, sessionmaker
-from models import Document, User, Page, ValidationReport, AnomalyIndex, ErrorDefinition, FormulaRule
+from models import Document, User, Page, ValidationReport, AnomalyIndex, FormulaRule, FieldValidationRule, \
+    ErrorDefinition
 from sqlalchemy import func  # Не забудьте импортировать func вверху файла
 
 load_dotenv()
 
-# Настройки подключения к PostgreSQL
 USER = os.getenv("DB_USER")
 PASS = os.getenv("DB_PASS")
 HOST = os.getenv("DB_HOST")
@@ -55,6 +55,26 @@ def update_document_completion(doc_id: int, status: str, total_pages: int, elaps
             doc.completed_at = datetime.utcnow()
             doc.processing_sec = duration_time
             session.commit()
+
+
+
+def update_document_status(doc_id: int, status: str):
+    with SessionLocal() as session:
+        doc = session.query(Document).filter(Document.doc_id == doc_id).first()
+        if doc:
+            doc.status = status
+            session.commit()
+
+
+def get_document_status(doc_id: int) -> str:
+    with SessionLocal() as session:
+        doc = session.query(Document).filter(Document.doc_id == doc_id).first()
+        return doc.status if doc else 'unknown'
+
+
+
+
+
 
 
 # === 2. РАБОТА СО СТРАНИЦАМИ ===
@@ -143,7 +163,10 @@ def save_anomaly_index(doc_id: int, payload: dict):
                     doc_id=doc_id,
                     page_num=d.get("page"),
                     anomaly_type=anomaly_type,
-                    applied_field_rule_id=None,
+
+                    # === ЗАМЕНИТЬ С 'None' НА ЧТЕНИЕ ИЗ d ===
+                    applied_field_rule_id=d.get("rule_id"),
+
                     applied_formula_rule_id=None,
                     entity_ref=entity_ref,
                     short_desc=d.get("msg")
@@ -172,30 +195,6 @@ def save_anomaly_index(doc_id: int, payload: dict):
 
         session.commit()
 
-
-
-# === 4. ВЫБОРКА ИСТОРИИ И ПРАВА ДОСТУПА (API & ИНТЕРФЕЙС) ===
-
-# def get_document_checks_history(user_id: int) -> tuple[list, bool]:
-#
-#     with SessionLocal() as session:
-#         user = session.query(User).filter(User.id == user_id).first()
-#         if not user:
-#             return [], False
-#
-#         is_admin = (user.role == 'admin')
-#
-#         query = session.query(Document, User.login).join(
-#             User, Document.user_id == User.id
-#         )
-#
-#         if not is_admin:
-#             query = query.filter(Document.user_id == user_id)
-#
-#         return query.order_by(Document.uploaded_at.desc()).all(), is_admin
-
-
-# db.py
 
 
 
@@ -372,7 +371,28 @@ def get_error_definitions() -> dict[str, dict]:
             for d in defs
         }
 
+# db.py (Добавьте в самый конец файла)
 
+# db.py
+
+def get_field_validation_rules() -> dict[str, dict]:
+    """
+    Возвращает словарь активных правил проверки полей из БД.
+    Формат: { 'шапка': { 'rule_id': ID, 'fields': [...] } }
+    """
+    with SessionLocal() as session:
+        rules = (
+            session.query(FieldValidationRule)
+            .filter(FieldValidationRule.is_active == True)
+            .all()
+        )
+        return {
+            r.entity_type.strip().lower(): {
+                "rule_id": r.rule_id,
+                "fields": r.required_fields
+            }
+            for r in rules
+        }
 
 
 # db.py (Добавьте эту функцию в самый конец файла)

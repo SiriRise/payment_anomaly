@@ -24,11 +24,10 @@ class Document(Base):
     total_pages: Mapped[int] = mapped_column(Integer, default=0)
     status: Mapped[str] = mapped_column(String(50), default='uploaded')
     uploaded_at: Mapped[datetime] = mapped_column(TIMESTAMP, default=datetime.utcnow)
-    completed_at: Mapped[Optional[datetime]] = mapped_column(TIMESTAMP, nullable=True)     # timestamp with time zone
-    processing_sec: Mapped[Optional[time]] = mapped_column(Time, nullable=True)            # time without time zone
+    completed_at: Mapped[Optional[datetime]] = mapped_column(TIMESTAMP, nullable=True)
+    processing_sec: Mapped[Optional[time]] = mapped_column(Time, nullable=True)
 
 
-# === СТРОГОЕ СООТВЕТСТВИЕ С ВАШИМ СЦЕНАРИЕМ ТАБЛИЦЫ public.pages ===
 class Page(Base):
     __tablename__ = "pages"
     page_id: Mapped[int] = mapped_column(primary_key=True)
@@ -43,7 +42,6 @@ class ValidationReport(Base):
     report_id: Mapped[int] = mapped_column(primary_key=True)
     doc_id: Mapped[int] = mapped_column(ForeignKey("documents.doc_id"), unique=True)
     report_payload: Mapped[dict] = mapped_column(JSON)  # NOT NULL jsonb
-
 
 
 class ErrorDefinition(Base):
@@ -67,8 +65,6 @@ class AnomalyIndex(Base):
     short_desc: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
 
-# models.py (Добавьте в самый конец файла)
-
 class FormulaRule(Base):
     __tablename__ = "formula_rules"
     rule_id: Mapped[int] = mapped_column(primary_key=True)
@@ -76,3 +72,12 @@ class FormulaRule(Base):
     max_cols: Mapped[int] = mapped_column(Integer)
     target_col: Mapped[int] = mapped_column(Integer)
     formula_expr: Mapped[str] = mapped_column(Text)
+
+# models.py (Добавьте в самый конец файла)
+
+class FieldValidationRule(Base):
+    __tablename__ = "field_validation_rules"
+    rule_id: Mapped[int] = mapped_column(primary_key=True)
+    entity_type: Mapped[str] = mapped_column(String(50))
+    required_fields: Mapped[dict] = mapped_column(JSON)  # JSONB автоматически маппится в JSON
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)

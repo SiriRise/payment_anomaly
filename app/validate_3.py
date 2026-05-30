@@ -19,6 +19,25 @@ ERR_FORMULA = "formula_mismatch"                    # Ошибка в форму
 ERR_PARSE_MISMATCH = "parse_mismatch"               # Плохо напечатанный текст
 
 
+# validate_3.py (В самом начале файла)
+
+# Единый словарь перевода технических ключей на русский язык для интерфейса оператора
+FIELD_DISPLAY_NAMES = {
+    "address": "Адрес помещения",
+    "owner": "ФИО владельца/нанимателя",
+    "area": "Площадь помещения",
+    "sum_owner": "Кол-во собственников",
+    "ls_account": "Лицевой счет",
+    "inn": "ИНН",
+    "kpp": "КПП",
+    "bik": "БИК",
+    "rs_account": "Расчетный счет",
+    "payerAddress": "Адрес плательщика"
+}
+
+
+
+
 
 
 if hasattr(sys.stdout, "reconfigure"):
@@ -184,23 +203,6 @@ def parese_row(row_cells, max_col, type_table):
             if txt and txt != '-':
                 val = parse_number(txt, col_num=col, max_col=max_col, type_table=type_table)
 
-                # validation_error = validate_parsing(
-                #     txt, val,
-                #     col_num=col,
-                #     row_num=r_num,
-                #     table_idx=table_idx,
-                #     page_num=page_num
-                # )
-                # if validation_error:
-                #     doc_context["stats"]["errors_count"] = doc_context["stats"].get("errors_count", 0) + 1
-                #     doc_context["errors"].append({
-                #         "table_idx": table_idx,
-                #         "page": page_num,
-                #         "row": r_num,
-                #         "col": col,
-                #         "errors": [validation_error]
-                #     })
-
                 if val is not None:
                     row_values[col] = val
         elif col not in row_values and col == 1:
@@ -211,10 +213,6 @@ def parese_row(row_cells, max_col, type_table):
     return row_values
 
 
-
-
-
-# validate_3.py
 
 def check_table_formulas(tables: list, state: DocProcessingState) -> dict:
     doc_context = {
@@ -292,7 +290,7 @@ def check_table_formulas(tables: list, state: DocProcessingState) -> dict:
                 # ==========================================
                 # ИСКЛЮЧЕНИЕ: Не проверяем формулу 14-й колонки для строк итогов и всего
                 # ==========================================
-                if target_col == 14 and any(word in c1_str for word in ["итого", "всего"]):
+                if target_col == 14 and c1_str == "всего:":
                     continue
 
                 # Ищем, какие колонки требуются для формулы
@@ -346,257 +344,6 @@ def check_table_formulas(tables: list, state: DocProcessingState) -> dict:
     return doc_context
 
 
-
-
-
-# def check_table_formulas(tables: list, state: DocProcessingState) -> dict:
-#     doc_context = {
-#         "sumITOG": state.sum_itog,
-#         "pending_totals": state.pending_totals,
-#         "errors": state.errors,
-#         "stats": state.stats
-#     }
-#
-#     for table in tables:
-#         page_num = table.get('page')
-#
-#
-#         if page_num <= 0:
-#             continue
-#         table_idx = table.get('table_idx')
-#         class_table = table.get('table_type')
-#         max_col = table.get("max_col")
-#
-#         print(class_table, table_idx, max_col)
-#
-#
-#
-#         cells = table.get('cells_data', [])
-#
-#         if not cells:
-#             continue
-#
-#         rows = {}
-#         for cell in cells:
-#             r = cell.get('row_num')
-#             if r is not None:
-#                 rows.setdefault(r, []).append(cell)
-#
-#         if not rows:
-#             continue
-#
-#
-#         for r_num, row_cells in sorted(rows.items()):
-#
-#
-#             row_values = parese_row(row_cells=row_cells, max_col=max_col, type_table=class_table)
-#
-#             c1  = row_values.get(1)
-#             c2  = row_values.get(2)
-#             c3  = row_values.get(3)
-#             c4  = row_values.get(4)
-#             c5  = row_values.get(5)
-#             c6  = row_values.get(6)
-#             c7  = row_values.get(7)
-#             c8  = row_values.get(8)
-#             c9  = row_values.get(9)
-#             c10 = row_values.get(10)
-#             c11 = row_values.get(11)
-#             c12 = row_values.get(12)
-#             c13 = row_values.get(13)
-#             c14 = row_values.get(14)
-#             #print(row_cells)
-#             print(c1,c2,c3,c4,c5,c6,c7,c8,c9,c10,c11,c12,c13,c14)
-#             c1_str = c1.lower() if isinstance(c1, str) else ""
-#
-#
-#             if "всего:" in c1_str:
-#                 target_val = c14 if c14 is not None else (c9 if c9 is not None else "")
-#                 doc_context["pending_totals"].append({
-#                     "page": page_num, "table_idx": table_idx, "row": r_num,
-#                     "target_val": target_val
-#                 })
-#
-#
-#
-#             if c1_str == "итого:":
-#                 if c14 is not None:
-#                     doc_context["sumITOG"] += c14
-#
-#             if "сумма к оплате" in c1_str:
-#                 if c6 is not None:
-#                     doc_context["sumITOG"] += c6
-#
-#
-#             if class_table == "billing" and max_col == 15:
-#
-#                 row_errors = []
-#
-#                 if c7 is not None and c3 is not None and c5 is not None:
-#                     calc = (c3 or 0) * (c5 or 0) * (c6 or 1)
-#                     diff = abs(calc - c7)
-#                     if diff > 0.50:
-#                         row_errors.append({
-#                             "type": ERR_FORMULA,
-#                             "msg": f"Не сходится формула: 7 = 3 * 5 * 6\nПо расчетам: {calc}, в таблице: {c7}",
-#                             "expected": calc,
-#                             "actual": c7,
-#                             "diff": diff,
-#                             "severity": 4
-#                         })
-#
-#                 if c7 is not None and c10 is not None:
-#                     calc = (c7 or 0) + (c8 or 0) - (c9 or 0)
-#                     diff = abs(calc - c10)
-#                     if diff > 0.50:
-#                         row_errors.append({
-#                             "type": ERR_FORMULA,
-#                             "msg": f"Не сходится формула: 10 = 7 + 8 - 9\nПо расчетам: {calc}, в таблице: {c10}",
-#                             "expected": calc,
-#                             "actual": c10,
-#                             "diff": diff,
-#                             "severity": 4
-#                         })
-#
-#                 if c11 is not None and c12 is not None and c13 is not None:
-#                     calc = (c11 or 0) - (c12 or 0)
-#                     diff = abs(calc - c13)
-#                     if diff > 0.50:
-#                         row_errors.append({
-#                             "type": ERR_FORMULA,
-#                             "msg": f"Не сходится формула: 13 = 11 - 12\nПо расчетам: {calc}, в таблице: {c13}",
-#                             "expected": calc,
-#                             "actual": c13,
-#                             "diff": diff,
-#                             "severity": 4
-#                         })
-#
-#                 if c10 is not None and c14 is not None and c13 is not None:
-#                     if c1_str not in ["итого:", "всего:"] and c13 < 0 and c14!=0:
-#                         row_errors.append({
-#                             "type": ERR_FORMULA,
-#                             "msg": f"13 отрицательное 14 должно быть 0\nВ таблице: {c14}",
-#                             "expected": 0,
-#                             "actual": c14,
-#                             "diff": None,
-#                             "severity": 4
-#                         })
-#                     elif c13 > 0:
-#                         calc = c10 + (c13 or 0)
-#                         diff = abs(calc - c14)
-#                         if diff > 0.50:
-#                             row_errors.append({
-#                                 "type": ERR_FORMULA,
-#                                 "msg": f"Не сходится формула: 14 = 10 + 13\nПо расчетам: {calc}, в таблице: {c14}",
-#                                 "expected": calc,
-#                                 "actual": c14,
-#                                 "diff": diff,
-#                                 "severity": 4
-#                             })
-#
-#                 if row_errors:
-#                     doc_context["stats"]["errors_count"] += len(row_errors)
-#                     doc_context["errors"].append({
-#                         "table_idx": table_idx, "page": page_num, "row": r_num,
-#                         "errors": row_errors
-#                     })
-#                 else:
-#                     doc_context["stats"]["rows_checked"] += 1
-#
-#
-#             if max_col == 12:
-#                 row_errors = []
-#
-#                 if c11 is not None:
-#                     if c3 == 0 or c4 == 0 or c3 is None or c4 is None or c6 is not None:
-#                         if c6 is not None and c7 is not None and c8 is not None and c9 is not None:
-#                             calc = c6 - c7 - c8 - c9
-#                             diff = abs(calc - c11)
-#                             if diff > 0.50:
-#                                 row_errors.append({
-#                                     "type": ERR_FORMULA,
-#                                     "msg": f"Не сходится формула: 11 = 6 - 7 - 8 - 9\nПо расчетам: {calc}, в таблице: {c11}",
-#                                     "expected": calc,
-#                                     "actual": c11,
-#                                     "diff": diff,
-#                                     "severity": 4
-#                                 })
-#
-#                     else:
-#                         calc = c3 * c4
-#                         diff = abs(calc - c11)
-#                         if diff > 0.50:
-#                             row_errors.append({
-#                                 "type": ERR_FORMULA,
-#                                 "msg": f"Не сходится формула: 11 = 3 * 4\nПо расчетам: {calc}, в таблице: {c11}",
-#                                 "expected": calc,
-#                                 "actual": c11,
-#                                 "diff": diff,
-#                                 "severity": 4
-#                             })
-#
-#                 if c12 is not None and c11 is not None:
-#                     calc = c11 / c5 * c10
-#                     diff = abs(calc - c12)
-#                     if diff > 0.50:
-#                         row_errors.append({
-#                             "type": ERR_FORMULA,
-#                             "msg": f"Не сходится формула: 12 = 11 / 5 * 10\nПо расчетам: {calc}, в таблице: {c12}",
-#                             "expected": calc,
-#                             "actual": c12,
-#                             "diff": diff,
-#                             "severity": 4
-#                         })
-#
-#
-#                 if row_errors:
-#                     doc_context["stats"]["errors_count"] += len(row_errors)
-#                     doc_context["errors"].append({
-#                         "table_idx": table_idx, "page": page_num, "row": r_num,
-#                         "errors": row_errors
-#                     })
-#                 else:
-#                     doc_context["stats"]["rows_checked"] += 1
-#
-#     state.sum_itog = doc_context["sumITOG"]
-#     state.pending_totals = doc_context["pending_totals"]
-#     state.errors = doc_context["errors"]
-#     state.stats = doc_context["stats"]
-#
-#     return doc_context
-
-
-# def finalize_formula_validation(doc_context: dict) -> list:
-#     total_sum = doc_context["sumITOG"]
-#     late_errors = []
-#     for item in doc_context["pending_totals"]:
-#         target_val = item.get("target_val")
-#
-#         diff = abs(total_sum - target_val)
-#         if target_val is not None and diff > 0.50:
-#             err = {
-#                 "table_idx": item["table_idx"],
-#                 "page": item["page"],
-#                 "row": item["row"],
-#                 "errors": [{
-#                     "type": ERR_FORMULA,
-#                     "msg": f"Сумма по всем таблицам не сходится\nПо расчетам: {total_sum}, в таблице: {target_val}",
-#                     "expected": total_sum,
-#                     "actual": target_val,
-#                     "diff": diff,
-#                     "severity": 4
-#                 }],
-#             }
-#             doc_context["errors"].append(err)
-#             doc_context["stats"]["errors_count"] += 1
-#             late_errors.append(err)
-#
-#     doc_context["pending_totals"] = []
-#     return late_errors
-
-
-# validate_3.py
-
 def finalize_formula_validation(state: DocProcessingState) -> list:
     """
     Принимает напрямую объект состояния и финализирует расчеты.
@@ -621,7 +368,6 @@ def finalize_formula_validation(state: DocProcessingState) -> list:
                     "actual": target_val,
                     "diff": diff
 
-                    # "severity": 4
                 }],
             }
             # Записываем ошибку напрямую в объект состояния
@@ -698,11 +444,39 @@ def find_best_table_match(tables: list, qr: dict):
 
 
 
-def validate_headers_completeness(headers: list[dict]) -> tuple[list[dict], dict]:
+# def validate_headers_completeness(headers: list[dict]) -> tuple[list[dict], dict]:
+#     discrepancies = []
+#     stats = {"header_missing_fields": 0}
+#
+#     required_fields = ["address", "owner", "area", "sum_owner", "ls_account"]
+#
+#     for header in headers:
+#         doc_idx = header.get("doc_idx")
+#         page = header.get("page")
+#         entities = header.get("extracted_entities", {})
+#         missing = [f for f in required_fields if not normalize_val(entities.get(f))]
+#
+#         if missing:
+#             discrepancies.append({
+#                 "doc_idx": doc_idx, "page": page,
+#                 "type": ERR_HEADER_MISSING,
+#                 "msg": f"Нет обязательных полей в шапке: {', '.join(missing)}",
+#                 "header_val": {f: entities.get(f) for f in required_fields},
+#                 "severity": 5
+#             })
+#             stats["header_missing_fields"] += 1
+#
+#     return discrepancies, stats
+
+# validate_3.py
+
+def validate_headers_completeness(headers: list[dict], required_fields: list[str], rule_id: int = None) -> tuple[
+    list[dict], dict]:
     discrepancies = []
     stats = {"header_missing_fields": 0}
 
-    required_fields = ["address", "owner", "area", "sum_owner", "ls_account"]
+    if not required_fields:
+        return discrepancies, stats
 
     for header in headers:
         doc_idx = header.get("doc_idx")
@@ -716,64 +490,175 @@ def validate_headers_completeness(headers: list[dict]) -> tuple[list[dict], dict
                 "type": ERR_HEADER_MISSING,
                 "msg": f"Нет обязательных полей в шапке: {', '.join(missing)}",
                 "header_val": {f: entities.get(f) for f in required_fields},
-                "severity": 5
+
+                # === ДОБАВИТЬ ЭТУ СТРОКУ ===
+                "rule_id": rule_id
             })
             stats["header_missing_fields"] += 1
 
     return discrepancies, stats
 
 
-def validate_qr_completeness(qr_codes: list[dict]) -> tuple[list[dict], dict]:
+
+
+# def validate_qr_completeness(qr_codes: list[dict]) -> tuple[list[dict], dict]:
+#     discrepancies = []
+#     stats = {"qr_missing_fields": 0}
+#
+#     required_qr_fields = ["inn", "rs_account", "payerAddress", "ls_account"]
+#
+#     for qr in qr_codes:
+#         qr_idx = qr.get("qr_idx")
+#         doc_idx = qr.get("doc_idx")
+#         page = qr.get("page")
+#
+#         missing = [f for f in required_qr_fields if not normalize_val(qr.get(f))]
+#         if missing:
+#             discrepancies.append({
+#                 "qr_idx": qr_idx, "doc_idx": doc_idx, "page": page,
+#                 "type": ERR_QR_MISSING,
+#                 "msg": f"Нет обязательных полей в QR: {', '.join(missing)}",
+#                 "qr_val": {f: qr.get(f) for f in required_qr_fields},
+#                 "severity": 5
+#             })
+#             stats["qr_missing_fields"] += 1
+#
+#     return discrepancies, stats
+
+
+# validate_3.py
+
+def validate_qr_completeness(qr_codes: list[dict], required_fields: list[str], rule_id: int = None) -> tuple[
+    list[dict], dict]:
     discrepancies = []
     stats = {"qr_missing_fields": 0}
 
-    required_qr_fields = ["inn", "rs_account", "payerAddress", "ls_account"]
+    if not required_fields:
+        return discrepancies, stats
 
     for qr in qr_codes:
         qr_idx = qr.get("qr_idx")
         doc_idx = qr.get("doc_idx")
         page = qr.get("page")
 
-        missing = [f for f in required_qr_fields if not normalize_val(qr.get(f))]
+        missing = [f for f in required_fields if not normalize_val(qr.get(f))]
         if missing:
             discrepancies.append({
                 "qr_idx": qr_idx, "doc_idx": doc_idx, "page": page,
                 "type": ERR_QR_MISSING,
                 "msg": f"Нет обязательных полей в QR: {', '.join(missing)}",
-                "qr_val": {f: qr.get(f) for f in required_qr_fields},
-                "severity": 5
+                "qr_val": {f: qr.get(f) for f in required_fields},
+
+                # === ДОБАВИТЬ ЭТУ СТРОКУ ===
+                "rule_id": rule_id
             })
             stats["qr_missing_fields"] += 1
 
     return discrepancies, stats
 
 
-def validate_tables_completeness(tables: list) -> tuple[list, dict]:
-    """Проверяет наличие обязательных реквизитов во ВСЕХ таблицах документа"""
+
+# def validate_tables_completeness(tables: list) -> tuple[list, dict]:
+#     """Проверяет наличие обязательных реквизитов во ВСЕХ таблицах документа"""
+#     discrepancies = []
+#     stats = {"table_missing_fields": 0}
+#     req_map = {'ИНН': 'inn', 'КПП': 'kpp', 'БИК': 'bik', 'Р/С': 'rs_account'}
+#
+#     for t in tables:
+#         entities = get_entities_from_table(t)
+#         tbl_norm = {name: normalize_val(entities.get(key)) for name, key in req_map.items()}
+#
+#         missing_req = [n for n, v in tbl_norm.items() if not v]
+#         present_req = [n for n, v in tbl_norm.items() if v]
+#
+#         if present_req and missing_req:
+#             discrepancies.append({
+#                 "doc_idx": t.get("doc_idx"), "page": t.get("page"),
+#                 "table_idx": t.get("table_idx"),
+#                 "type": ERR_TABLE_MISSING,
+#                 "msg": f"Нет обязательных полей в таблице: {missing_req}",
+#                 "table_data": {k: entities.get(k) for k in req_map.values()},
+#                 "missing_requisites": missing_req,
+#                 "severity": 3
+#             })
+#             stats["table_missing_fields"] += 1
+#
+#     return discrepancies, stats
+
+
+# def validate_tables_completeness(tables: list, required_fields: list[str]) -> tuple[list, dict]:
+#     discrepancies = []
+#     stats = {"table_missing_fields": 0}
+#
+#     # Если в БД нет правила для таблиц — пропускаем проверку
+#     if not required_fields:
+#         return discrepancies, stats
+#
+#     for t in tables:
+#
+#
+#         if not t.get("table_type", "billing"):
+#             continue
+#
+#
+#         entities = get_entities_from_table(t)
+#
+#         # Динамическая сверка по полям из БД
+#         missing = [f for f in required_fields if not normalize_val(entities.get(f))]
+#
+#         if missing:
+#             # Переводим технические ключи на русский для вывода в ошибке
+#             missing_display = [DISPLAY_NAME_MAP.get(f, f).upper() for f in missing]
+#
+#             discrepancies.append({
+#                 "doc_idx": t.get("doc_idx"), "page": t.get("page"),
+#                 "table_idx": t.get("table_idx"),
+#                 "type": ERR_TABLE_MISSING,
+#                 "msg": f"Нет обязательных полей в таблице: {missing_display}",
+#                 "table_data": {k: entities.get(k) for k in required_fields},
+#                 "missing_requisites": missing_display
+#             })
+#             stats["table_missing_fields"] += 1
+#
+#     return discrepancies, stats
+
+
+# validate_3.py
+
+# validate_3.py
+
+def validate_tables_completeness(tables: list, required_fields: list[str], rule_id: int = None) -> tuple[list, dict]:
     discrepancies = []
     stats = {"table_missing_fields": 0}
-    req_map = {'ИНН': 'inn', 'КПП': 'kpp', 'БИК': 'bik', 'Р/С': 'rs_account'}
+
+    if not required_fields:
+        return discrepancies, stats
 
     for t in tables:
         entities = get_entities_from_table(t)
-        tbl_norm = {name: normalize_val(entities.get(key)) for name, key in req_map.items()}
 
-        missing_req = [n for n, v in tbl_norm.items() if not v]
-        present_req = [n for n, v in tbl_norm.items() if v]
+        present_fields = [f for f in required_fields if normalize_val(entities.get(f))]
+        missing_fields = [f for f in required_fields if not normalize_val(entities.get(f))]
 
-        if present_req and missing_req:
+        if present_fields and missing_fields:
+            missing_display = [DISPLAY_NAME_MAP.get(f, f).upper() for f in missing_fields]
+
             discrepancies.append({
                 "doc_idx": t.get("doc_idx"), "page": t.get("page"),
                 "table_idx": t.get("table_idx"),
                 "type": ERR_TABLE_MISSING,
-                "msg": f"Нет обязательных полей в таблице: {missing_req}",
-                "table_data": {k: entities.get(k) for k in req_map.values()},
-                "missing_requisites": missing_req,
-                "severity": 3
+                "msg": f"Нет обязательных полей в таблице: {missing_display}",
+                "table_data": {k: entities.get(k) for k in required_fields},
+                "missing_requisites": missing_display,
+
+                # === ДОБАВИТЬ ЭТУ СТРОКУ ===
+                "rule_id": rule_id
             })
             stats["table_missing_fields"] += 1
 
     return discrepancies, stats
+
+
 
 
 
@@ -815,7 +700,7 @@ def validate_header_qr_cross(headers: list[dict], qr_codes: list[dict]) -> tuple
                     "qr_idx": qr_idx, "doc_idx": doc_idx, "page": page,
                     "type": ERR_HEADER_QR_MISMATCH,
                     "msg": f"Несовпадение адреса в шапке и в QR\n Шапка: {h_address} QR: {qr_address}",
-                    "header_val": h_address, "qr_val": qr_address, "severity": 5
+                    "header_val": h_address, "qr_val": qr_address
                 })
                 stats["header_vs_qr_mismatch"] += 1
 
@@ -825,8 +710,8 @@ def validate_header_qr_cross(headers: list[dict], qr_codes: list[dict]) -> tuple
                 "qr_idx": qr_idx, "doc_idx": doc_idx, "page": page,
                 "type": ERR_HEADER_QR_MISMATCH,
                 "msg": f"Несовпадение ФИО владельца в шапке и QR\nШапка: {h_owner} QR: {qr_owner}",
-                "header_val": h_owner, "qr_val": qr_owner,
-                "severity": 4
+                "header_val": h_owner, "qr_val": qr_owner
+
             })
             stats["header_vs_qr_mismatch"] += 1
 
@@ -836,45 +721,126 @@ def validate_header_qr_cross(headers: list[dict], qr_codes: list[dict]) -> tuple
                 "qr_idx": qr_idx, "doc_idx": doc_idx, "page": page,
                 "type": ERR_HEADER_QR_MISMATCH,
                 "msg": f"Несовпадение Л/С в шапке и в QR\nШапка: {header_ls} QR: {qr_ls_raw}",
-                "header_val": header_ls, "qr_val": qr_ls_raw, "severity": 4
+                "header_val": header_ls, "qr_val": qr_ls_raw
             })
             stats["header_vs_qr_mismatch"] += 1
 
     return discrepancies, stats
 
 
-def validate_qr_table_matching(qr_codes: list, tables: list) -> tuple[list, dict]:
+# def validate_qr_table_matching(qr_codes: list, tables: list) -> tuple[list, dict]:
+#     discrepancies = []
+#     stats = {"matched": 0, "mismatches": 0, "no_match": 0}
+#
+#     tables_by_doc = defaultdict(list)
+#     for t in tables:
+#         if t.get("doc_idx"):
+#             tables_by_doc[t["doc_idx"]].append(t)
+#
+#     req_map = {'ИНН': 'inn', 'КПП': 'kpp', 'БИК': 'bik', 'Р/С': 'rs_account'}
+#
+#     for qr in qr_codes:
+#         doc_idx = qr.get("doc_idx")
+#         page = qr.get("page")
+#         qr_idx = qr.get("qr_idx")
+#
+#         qr_data = {
+#             "inn": qr.get('inn'), "kpp": qr.get('kpp'),
+#             "bik": qr.get('bik'), "rs": qr.get('rs_account'),
+#             "ls": normalize_val(qr.get('ls_account')),
+#             "payAd": normalize_val(qr.get("payerAddress")),
+#             "owner": " ".join(filter(None, [normalize_val(qr.get(n)) for n in
+#                                             ['lastName', 'firstName', 'middleName']])).strip() or None,
+#             "sum": qr.get('sum')
+#         }
+#
+#         doc_tables = tables_by_doc.get(doc_idx, [])
+#         if not doc_tables:
+#             discrepancies.append({
+#                 "doc_idx": doc_idx, "page": page,
+#                 "type": ERR_NO_TABLES, "msg": "Нет таблиц в документе",
+#                 "table_data": {}, "severity": 5
+#             })
+#             stats["no_match"] += 1
+#             continue
+#
+#         target_table, score, _ = find_best_table_match(doc_tables, qr)
+#         if not target_table or score == 0:
+#             discrepancies.append({
+#                 "qr_idx": qr_idx, "doc_idx": doc_idx, "page": page,
+#                 "type": ERR_NO_TABLE_MATCH, "msg": "Нет совпадений таблицы и QR",
+#                 "table_data": {}, "qr_data": qr_data, "severity": 5
+#             })
+#             stats["no_match"] += 1
+#             continue
+#
+#         table_idx = target_table.get('table_idx', '?')
+#         entities = get_entities_from_table(target_table)
+#         table_data = {
+#             "inn": entities.get('inn'), "kpp": entities.get('kpp'),
+#             "bik": entities.get('bik'), "rs": entities.get('rs_account')
+#         }
+#
+#
+#         qr_norm = {name: normalize_val(qr.get(key)) for name, key in req_map.items()}
+#         tbl_norm = {name: normalize_val(entities.get(key)) for name, key in req_map.items()}
+#         diffs = [(n, tbl_norm[n], qr_norm[n]) for n in req_map if
+#                  qr_norm[n] and tbl_norm[n] and qr_norm[n] != tbl_norm[n]]
+#
+#         if diffs:
+#             diff_text = ", ".join(f"{name} (Таблица: {t}, QR: {q})" for name, t, q in diffs)
+#             discrepancies.append({
+#                 "qr_idx": qr_idx, "doc_idx": doc_idx, "table_idx": table_idx, "page": page,
+#                 "type": ERR_TABLE_QR_MISMATCH,
+#                 "msg": f"Несовпадение данных в таблице и в qr\n {diff_text}",
+#                 "qr_data": qr_data, "table_data": table_data, "diffs": diffs,
+#                 "severity": 3
+#             })
+#             stats["mismatches"] += 1
+#         else:
+#             stats["matched"] += 1
+#
+#     return discrepancies, stats
+
+
+# validate_3.py
+
+# validate_3.py
+
+def validate_qr_table_matching(qr_codes: list, tables: list, required_fields: list[str]) -> tuple[list, dict]:
+    """
+    Динамически сверяет реквизиты между QR-кодом и таблицей.
+    Сверяются только те поля, которые заданы в БД в таблице правил.
+    """
     discrepancies = []
     stats = {"matched": 0, "mismatches": 0, "no_match": 0}
+
+    if not required_fields:
+        return discrepancies, stats
 
     tables_by_doc = defaultdict(list)
     for t in tables:
         if t.get("doc_idx"):
             tables_by_doc[t["doc_idx"]].append(t)
 
-    req_map = {'ИНН': 'inn', 'КПП': 'kpp', 'БИК': 'bik', 'Р/С': 'rs_account'}
-
     for qr in qr_codes:
         doc_idx = qr.get("doc_idx")
         page = qr.get("page")
         qr_idx = qr.get("qr_idx")
 
-        qr_data = {
-            "inn": qr.get('inn'), "kpp": qr.get('kpp'),
-            "bik": qr.get('bik'), "rs": qr.get('rs_account'),
-            "ls": normalize_val(qr.get('ls_account')),
-            "payAd": normalize_val(qr.get("payerAddress")),
-            "owner": " ".join(filter(None, [normalize_val(qr.get(n)) for n in
-                                            ['lastName', 'firstName', 'middleName']])).strip() or None,
-            "sum": qr.get('sum')
-        }
+        qr_data = {f: qr.get(f) for f in required_fields}
+        qr_data["ls"] = normalize_val(qr.get('ls_account'))
+        qr_data["payAd"] = normalize_val(qr.get("payerAddress"))
+        qr_data["owner"] = " ".join(
+            filter(None, [normalize_val(qr.get(n)) for n in ['lastName', 'firstName', 'middleName']])).strip() or None
+        qr_data["sum"] = qr.get('sum')
 
         doc_tables = tables_by_doc.get(doc_idx, [])
         if not doc_tables:
             discrepancies.append({
                 "doc_idx": doc_idx, "page": page,
                 "type": ERR_NO_TABLES, "msg": "Нет таблиц в документе",
-                "table_data": {}, "severity": 5
+                "table_data": {}
             })
             stats["no_match"] += 1
             continue
@@ -884,32 +850,36 @@ def validate_qr_table_matching(qr_codes: list, tables: list) -> tuple[list, dict
             discrepancies.append({
                 "qr_idx": qr_idx, "doc_idx": doc_idx, "page": page,
                 "type": ERR_NO_TABLE_MATCH, "msg": "Нет совпадений таблицы и QR",
-                "table_data": {}, "qr_data": qr_data, "severity": 5
+                "table_data": {}, "qr_data": qr_data
             })
             stats["no_match"] += 1
             continue
 
         table_idx = target_table.get('table_idx', '?')
         entities = get_entities_from_table(target_table)
-        table_data = {
-            "inn": entities.get('inn'), "kpp": entities.get('kpp'),
-            "bik": entities.get('bik'), "rs": entities.get('rs_account')
-        }
 
+        table_data = {f: entities.get(f) for f in required_fields}
 
-        qr_norm = {name: normalize_val(qr.get(key)) for name, key in req_map.items()}
-        tbl_norm = {name: normalize_val(entities.get(key)) for name, key in req_map.items()}
-        diffs = [(n, tbl_norm[n], qr_norm[n]) for n in req_map if
-                 qr_norm[n] and tbl_norm[n] and qr_norm[n] != tbl_norm[n]]
+        qr_norm = {f: normalize_val(qr.get(f)) for f in required_fields}
+        tbl_norm = {f: normalize_val(entities.get(f)) for f in required_fields}
+
+        diffs = [
+            (f, tbl_norm[f], qr_norm[f])
+            for f in required_fields
+            if qr_norm[f] and tbl_norm[f] and qr_norm[f] != tbl_norm[f]
+        ]
 
         if diffs:
-            diff_text = ", ".join(f"{name} (Таблица: {t}, QR: {q})" for name, t, q in diffs)
+            diff_text = ", ".join(
+                f"{DISPLAY_NAME_MAP.get(f, f).upper()} (Таблица: {t}, QR: {q})"
+                for f, t, q in diffs
+            )
             discrepancies.append({
                 "qr_idx": qr_idx, "doc_idx": doc_idx, "table_idx": table_idx, "page": page,
                 "type": ERR_TABLE_QR_MISMATCH,
                 "msg": f"Несовпадение данных в таблице и в qr\n {diff_text}",
-                "qr_data": qr_data, "table_data": table_data, "diffs": diffs,
-                "severity": 3
+                "qr_data": qr_data, "table_data": table_data, "diffs": diffs
+                # rule_id убран, так как это ошибка сопоставимости (целостности), а не полноты
             })
             stats["mismatches"] += 1
         else:
@@ -920,6 +890,53 @@ def validate_qr_table_matching(qr_codes: list, tables: list) -> tuple[list, dict
 
 
 
+
+
+
+
+
+
+#
+# def run_full_validation(data: dict) -> tuple[list, dict]:
+#     ner = data.get('ner', {})
+#     tables = ner.get('tables', [])
+#     qr_codes = ner.get('qr_codes', [])
+#     headers = ner.get('headers', [])
+#
+#     if not qr_codes or not tables:
+#         return [], {"matched": 0, "mismatches": 0, "no_match": 0}
+#
+#     all_discrepancies = []
+#     global_stats = {"matched": 0, "mismatches": 0, "no_match": 0,
+#                     "header_missing_fields": 0, "header_vs_qr_mismatch": 0,
+#                     "qr_missing_fields": 0, "table_missing_fields": 0}
+#
+#     # 1. Полнота шапок
+#     d, s = validate_headers_completeness(headers)
+#     all_discrepancies.extend(d); global_stats.update(s)
+#
+#     # 2. Полнота QR
+#     d, s = validate_qr_completeness(qr_codes)
+#     all_discrepancies.extend(d); global_stats.update(s)
+#
+#     # 3. Полнота таблиц (теперь независимая!)
+#     d, s = validate_tables_completeness(tables)
+#     all_discrepancies.extend(d); global_stats.update(s)
+#
+#     # 4. Кросс-сверка Шапка ↔ QR
+#     d, s = validate_header_qr_cross(headers, qr_codes)
+#     all_discrepancies.extend(d)
+#     for k, v in s.items(): global_stats[k] = global_stats.get(k, 0) + v
+#
+#     # 5. Кросс-сверка QR и Таблица (только матчинг + значения)
+#     d, s = validate_qr_table_matching(qr_codes, tables)
+#     all_discrepancies.extend(d)
+#     for k, v in s.items(): global_stats[k] = global_stats.get(k, 0) + v
+#
+#     return all_discrepancies, global_stats
+
+# validate_3.py (Внутри функции run_full_validation)
+
 def run_full_validation(data: dict) -> tuple[list, dict]:
     ner = data.get('ner', {})
     tables = ner.get('tables', [])
@@ -929,32 +946,43 @@ def run_full_validation(data: dict) -> tuple[list, dict]:
     if not qr_codes or not tables:
         return [], {"matched": 0, "mismatches": 0, "no_match": 0}
 
+    # 1. Загружаем активные правила из базы данных
+    try:
+        field_rules = db.get_field_validation_rules()
+    except Exception as e:
+        print(f"Ошибка загрузки правил полей из БД: {e}")
+        field_rules = {}
+
+    # Вытаскиваем структуру правил (содержащую rule_id и fields)
+    header_rule = field_rules.get("шапка") or {"rule_id": None, "fields": []}
+    qr_rule = field_rules.get("qr") or field_rules.get("qr-код") or {"rule_id": None, "fields": []}
+    table_rule = field_rules.get("таблица") or {"rule_id": None, "fields": []}
+
     all_discrepancies = []
     global_stats = {"matched": 0, "mismatches": 0, "no_match": 0,
                     "header_missing_fields": 0, "header_vs_qr_mismatch": 0,
                     "qr_missing_fields": 0, "table_missing_fields": 0}
 
-    # 1. Полнота шапок
-    d, s = validate_headers_completeness(headers)
+    # 2. Полнота шапок (передаем список полей и ID правила)
+    d, s = validate_headers_completeness(headers, header_rule["fields"], header_rule["rule_id"])
     all_discrepancies.extend(d); global_stats.update(s)
 
-    # 2. Полнота QR
-    d, s = validate_qr_completeness(qr_codes)
+    # 3. Полнота QR (передаем список полей и ID правила)
+    d, s = validate_qr_completeness(qr_codes, qr_rule["fields"], qr_rule["rule_id"])
     all_discrepancies.extend(d); global_stats.update(s)
 
-    # 3. Полнота таблиц (теперь независимая!)
-    d, s = validate_tables_completeness(tables)
+    # 4. Полнота таблиц (передаем список полей и ID правила)
+    d, s = validate_tables_completeness(tables, table_rule["fields"], table_rule["rule_id"])
     all_discrepancies.extend(d); global_stats.update(s)
 
-    # 4. Кросс-сверка Шапка ↔ QR
+    # 5. Кросс-сверка Шапка ↔ QR
     d, s = validate_header_qr_cross(headers, qr_codes)
     all_discrepancies.extend(d)
     for k, v in s.items(): global_stats[k] = global_stats.get(k, 0) + v
 
-    # 5. Кросс-сверка QR и Таблица (только матчинг + значения)
-    d, s = validate_qr_table_matching(qr_codes, tables)
+    # 6. Кросс-сверка QR и Таблица
+    d, s = validate_qr_table_matching(qr_codes, tables, table_rule["fields"])
     all_discrepancies.extend(d)
     for k, v in s.items(): global_stats[k] = global_stats.get(k, 0) + v
 
     return all_discrepancies, global_stats
-
