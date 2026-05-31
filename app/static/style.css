@@ -354,10 +354,15 @@ h1 {
 }
 
 
+/* === ОБНОВЛЕННЫЕ РАМКИ И ПОЛУПРОЗРАЧНЫЕ ФОНЫ === */
+.box.level-1 { border-color: var(--sev-1); background: rgba(100, 116, 139, 0.08); }
+.box.level-2 { border-color: var(--sev-2); background: rgba(2, 132, 199, 0.08); }
+.box.level-3 { border-color: var(--sev-3); background: rgba(217, 119, 6, 0.08); }
+.box.level-4 { border-color: var(--sev-4); background: rgba(234, 88, 12, 0.08); }
+.box.level-5 { border-color: var(--sev-5); background: rgba(225, 29, 72, 0.08); }}
 
-.box.level-1 { border-color: var(--sev-1); background: rgba(59, 130, 246, 0.12); }
-.box.level-2 { border-color: var(--sev-2); background: rgba(34, 197, 94, 0.12); }
-.box.level-3 { border-color: var(--sev-3); background: rgba(234, 179, 8, 0.12); }
-.box.level-4 { border-color: var(--sev-4); background: rgba(249, 115, 22, 0.12); }
-.box.level-5 { border-color: var(--sev-5); background: rgba(239, 68, 68, 0.12); }
-
+.err-item.level-1 { border-left-color: var(--sev-1) !important; }
+.err-item.level-2 { border-left-color: var(--sev-2) !important; }
+.err-item.level-3 { border-left-color: var(--sev-3) !important; }
+.err-item.level-4 { border-left-color: var(--sev-4) !important; }
+.err-item.level-5 { border-left-color: var(--sev-5) !important; }

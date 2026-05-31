@@ -34,15 +34,8 @@ def normalize_ls(ls_account: str) -> str:
         'В': '8',  # русская В на 8 (не всегда, но часто)
         'в': '8',
         'С': '5',  # русская С на 5 (иногда)
-        'с': '5',
-        # 'Х': 'X',  # русская Х на латинскую X
-        # 'х': 'x',
-        # 'К': 'K',  # русская К на латинскую K
-        # 'к': 'k',
-        # 'М': 'M',  # русская М на латинскую M
-        # 'м': 'm',
-        # 'Н': 'H',  # русская Н на латинскую H
-        # 'н': 'h',
+        'с': '5'
+
     }
 
     result = []
@@ -69,7 +62,7 @@ def parse_qr_gost(text: str | None) -> dict:
         "BIC": ("bik", True),
         "KPP": ("kpp", True),
         "PersonalAcc": ("rs_account", True),
-        "PersAcc": ("ls_account",True),
+        "PersAcc": ("ls_account",False),
         "Sum": ("sum", False),
         "PaymPeriod": ("period", False),
         "Purpose": ("purpose", False),
@@ -153,7 +146,8 @@ def create_requisites_matcher() -> Matcher:
             [
                 {"LOWER": {"IN": ["р", "p"]}},
                 {"IS_PUNCT": True, "OP": "*"},
-                {"LOWER": {"IN": ["сч", "c:", "c", "ic:", "ic"]}},
+                {"IS_SPACE": True, "OP": "*"},
+                {"LOWER": {"IN": ["сч", "c:", "с:","c", "с","ic:", "ic","iс"]}},
                 {"IS_PUNCT": True, "OP": "*"},
                 {"IS_SPACE": True, "OP": "*"},
                 {"LIKE_NUM": True},
@@ -173,12 +167,15 @@ def create_requisites_matcher() -> Matcher:
             {"TEXT": {"NOT_IN": ["Идентификатор"]}, "OP": "+"}
         ],
         [
+            {"LOWER": {"IN": ["лицевой"]}},
+            {"LOWER": {"IN": ["счет","счёт"]}},
+            {"LIKE_NUM": True}
+        ],
+        [
             {"LOWER": {"IN": ["л", "l", "лич"]}},
             {"IS_PUNCT": True, "OP": "*"},
             {"ORTH": "/","OP": "*"},
             {"LOWER": {"IN": ["с", "с:", "s", "сч"]}},
-            # *mid,
-            # num,
             {"TEXT": {"NOT_IN": ["Идентификатор"]}, "OP": "+"}
         ]
     ])
@@ -256,14 +253,27 @@ def extract_entities_from_text(text: str, matcher: Matcher) -> dict:
     for match_id, start, end in matches:
         rule_name = matcher.vocab.strings[match_id]
         span = doc[start:end]
+        # if rule_name == "LS_TAG":
+        #     for i in range(start, len(doc)):
+        #         if doc[i].text == ":":
+        #             if i + 1 < len(doc):
+        #                 account = normalize_ls(doc[i + 1].text)
+        #                 #print(f"{account:#^100}")
+        #                 result["ls_account"] = account
+        #                 break
+        #     continue
         if rule_name == "LS_TAG":
-            for i in range(start, len(doc)):
-                if doc[i].text == ":":
-                    if i + 1 < len(doc):
-                        account = normalize_ls(doc[i + 1].text)
-                        #print(f"{account:#^100}")
-                        result["ls_account"] = account
-                        break
+            account = None
+            # Обходим токены совпадения с конца в начало
+            for token in reversed(span):
+                text_clean = token.text.strip('.,:; ')
+                # Если токен содержит хотя бы одну цифру (или букву-замену), это наш Л/С!
+                if text_clean and any(c.isdigit() or c in 'ЗзОоВвСс' for c in text_clean):
+                    account = normalize_ls(text_clean)
+                    break
+
+            if account:
+                result["ls_account"] = account
             continue
 
         numbers = "".join(t.text for t in span if t.like_num)
@@ -326,15 +336,50 @@ def iter_cells(table: dict):
                 yield cell, rn
 
 
+# def table_record(table: dict, page: int, doc_idx: int, matcher: Matcher) -> dict:
+#     texts = []
+#     cells_data = []
+#
+#     for cell, rn in iter_cells(table):
+#         ct = cell.get("text", "").strip()
+#         if ct:
+#             texts.append(ct)
+#
+#         cells_data.append({
+#             "cell_idx": cell.get("cell_idx", 0),
+#             "row_num": rn,
+#             "col_num": cell.get("col_num", 0),
+#             "colspan": cell.get("colspan", 1),
+#             "text": ct,
+#             "coords": {
+#                 "x": cell.get("abs_x", 0),
+#                 "y": cell.get("abs_y", 0),
+#                 "w": cell.get("w", 0),
+#                 "h": cell.get("h", 0)
+#             }
+#         })
+#
+#     blob = " ".join(texts)
+#     table_entities = extract_entities_from_text(blob, matcher) if blob else {}
+#
+#     return {
+#         "page": page,
+#         "doc_idx": doc_idx,
+#         "table_idx": table.get("table_idx", 0),
+#         "cells_data": cells_data,
+#         "extracted_entities": table_entities,
+#         "table_coords": {k: table.get(k, 0) for k in ("x", "y", "w", "h")},
+#     }
+
+
+# ner_5_server.py (Исправленная функция)
+
 def table_record(table: dict, page: int, doc_idx: int, matcher: Matcher) -> dict:
-    texts = []
     cells_data = []
 
+    # Собираем данные ячеек
     for cell, rn in iter_cells(table):
         ct = cell.get("text", "").strip()
-        if ct:
-            texts.append(ct)
-
         cells_data.append({
             "cell_idx": cell.get("cell_idx", 0),
             "row_num": rn,
@@ -349,8 +394,19 @@ def table_record(table: dict, page: int, doc_idx: int, matcher: Matcher) -> dict
             }
         })
 
-    blob = " ".join(texts)
-    table_entities = extract_entities_from_text(blob, matcher) if blob else {}
+    # === ИСПРАВЛЕНИЕ: Извлекаем реквизиты строго ЯЧЕЙКА ЗА ЯЧЕЙКОЙ ===
+    # Это полностью предотвращает ложный захват данных из соседних колонок
+    table_entities = {}
+    for c in cells_data:
+        cell_text = c["text"]
+        # Запускаем лингвистический анализ только для ячеек с осмысленным текстом (от 5 символов)
+        # if cell_text and len(cell_text) >= 5:
+        cell_entities = extract_entities_from_text(cell_text, matcher)
+
+        # Объединяем найденные в ячейке реквизиты в общий словарь таблицы
+        for k, v in cell_entities.items():
+            if v and not table_entities.get(k):
+                table_entities[k] = v
 
     return {
         "page": page,
@@ -360,6 +416,8 @@ def table_record(table: dict, page: int, doc_idx: int, matcher: Matcher) -> dict
         "extracted_entities": table_entities,
         "table_coords": {k: table.get(k, 0) for k in ("x", "y", "w", "h")},
     }
+
+
 
 
 def classify_table(table_rec: dict) -> dict:

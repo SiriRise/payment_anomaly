@@ -10,7 +10,6 @@ from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-import auth
 import db
 from ocr_extract import get_easyocr_reader
 from pipeline import handle_streaming_pipeline, handle_sync_pipeline
@@ -103,7 +102,7 @@ async def login_page(request: Request):
 
 @app.post("/login")
 async def login_submit(request: Request, login: str = Form(...), password: str = Form(...)):
-    user = auth.authenticate(login, password)
+    user = db.authenticate(login, password)
     if user:
         response = RedirectResponse(url="/", status_code=303)
         # Сохраняем user_id напрямую в куку

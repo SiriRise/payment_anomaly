@@ -55,7 +55,18 @@
 
           <div class="sidebar">
             <div class="errors-panel">
-              <h3 style="margin-top:0;">Результаты проверки</h3>
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; border-bottom: 1px solid var(--border); padding-bottom: 8px;">
+                <h3 style="margin:0; font-size: 16px; font-weight: 600;">Результаты проверки</h3>
+                <select id="filterSelect" style="padding: 4px 8px; border-radius: 6px; border: 1px solid var(--border); font-size: 12px; cursor: pointer; color: var(--text-muted); font-weight: 500;">
+                  <option value="all">Все ошибки</option>
+                  <option value="level-4-5">Важные (уровень 4+)</option>
+                  <option value="level-5">Критические (уровень 5)</option>
+                  <option value="qr">Только QR-коды</option>
+                  <option value="table">Только таблицы</option>
+                  <option value="formula">Только формулы</option>
+                  <option value="header">Только шапки</option>
+                </select>
+              </div>
               <div id="errorsList"></div>
             </div>
           </div>
@@ -185,7 +196,11 @@
       } else {
         messages.forEach(m => {
           const item = document.createElement('div');
-          item.className = 'err-item';
+
+          // === НАХОДИМ СЕРЬЕЗНОСТЬ И ПРИСВАИВАЕМ КЛАСС ===
+          const lvl = Math.max(1, Math.min(5, m.severity || 3));
+          item.className = `err-item level-${lvl}`;
+
           item.innerHTML = `<div class="err-title">⚠️ ${m.title || m.kind}</div><div class="err-text">${m.text || ''}</div>`;
           errorsList.appendChild(item);
         });

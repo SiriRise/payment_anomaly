@@ -36,10 +36,6 @@ FIELD_DISPLAY_NAMES = {
 }
 
 
-
-
-
-
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
@@ -84,6 +80,37 @@ def names_match(h_val, qr_val, min_overlap=0.5):
 
     overlap = matched / max(len(tokens_h), len(tokens_qr))
     return overlap >= min_overlap
+
+
+# validate_3.py (Добавьте этот метод)
+
+def ls_accounts_match(ls1: str | None, ls2: str | None) -> bool:
+    """
+    Интеллектуально сверяет лицевые счета, сглаживая расхождения форматов
+    (например, '523330/1' и '523330', или '105052333S' и '105052333').
+    """
+    if not ls1 or not ls2:
+        return False
+
+    s1 = str(ls1).strip().lower()
+    s2 = str(ls2).strip().lower()
+
+    # 1. Если они полностью равны
+    if s1 == s2:
+        return True
+
+    # 2. Сплитим по слэшу или дефису и сравниваем только левую (базовую) часть
+    base1 = re.split(r'[/\-]', s1)[0]
+    base2 = re.split(r'[/\-]', s2)[0]
+
+    # Сверяем основы, если они длиннее 3 символов (чтобы не было ложных совпадений на коротких числах)
+    if base1 == base2 and len(base1) >= 3:
+        return True
+
+    return False
+
+
+
 
 
 def parse_number(text, col_num=None,max_col = None, type_table="unknown"):
@@ -216,7 +243,7 @@ def parese_row(row_cells, max_col, type_table):
 
 def check_table_formulas(tables: list, state: DocProcessingState) -> dict:
     doc_context = {
-        "sumITOG": state.sum_itog,
+        "sumITOG": state.sum_totals,
         "pending_totals": state.pending_totals,
         "errors": state.errors,
         "stats": state.stats
@@ -336,7 +363,7 @@ def check_table_formulas(tables: list, state: DocProcessingState) -> dict:
             else:
                 doc_context["stats"]["rows_checked"] += 1
 
-    state.sum_itog = doc_context["sumITOG"]
+    state.sum_totals = doc_context["sumITOG"]
     state.pending_totals = doc_context["pending_totals"]
     state.errors = doc_context["errors"]
     state.stats = doc_context["stats"]
@@ -349,7 +376,7 @@ def finalize_formula_validation(state: DocProcessingState) -> list:
     Принимает напрямую объект состояния и финализирует расчеты.
     Записывает ошибки расхождения сумм прямо в стейт документа.
     """
-    total_sum = state.sum_itog
+    total_sum = state.sum_totals
     late_errors = []
 
     for item in state.pending_totals:
@@ -542,7 +569,7 @@ def validate_tables_completeness(tables: list, required_fields: list[str], rule_
 
 
 
-def validate_header_qr_cross(headers: list[dict], qr_codes: list[dict]) -> tuple[list[dict], dict]:
+def validate_header_qr_cross(headers: list[dict], qr_codes: list[dict], tables: list) -> tuple[list[dict], dict]:
     """3. Сверяет адрес, владельца и Л/С между шапкой и QR"""
     discrepancies = []
     stats = {"header_vs_qr_mismatch": 0}
@@ -553,6 +580,12 @@ def validate_header_qr_cross(headers: list[dict], qr_codes: list[dict]) -> tuple
         doc_idx = h.get("doc_idx")
         if doc_idx and doc_idx not in headers_by_doc:
             headers_by_doc[doc_idx] = h
+
+    # Группируем таблицы по документам для быстрого поиска сопоставлений
+    tables_by_doc = defaultdict(list)
+    for t in tables:
+        if t.get("doc_idx"):
+            tables_by_doc[t["doc_idx"]].append(t)
 
     for qr in qr_codes:
         doc_idx = qr.get("doc_idx")
@@ -595,15 +628,49 @@ def validate_header_qr_cross(headers: list[dict], qr_codes: list[dict]) -> tuple
             })
             stats["header_vs_qr_mismatch"] += 1
 
-        # Л/С
-        if header_ls and qr_ls_raw and header_ls.lower() != qr_ls_raw.lower():
-            discrepancies.append({
-                "qr_idx": qr_idx, "doc_idx": doc_idx, "page": page,
-                "type": ERR_HEADER_QR_MISMATCH,
-                "msg": f"Несовпадение Л/С в шапке и в QR\nШапка: {header_ls} QR: {qr_ls_raw}",
-                "header_val": header_ls, "qr_val": qr_ls_raw
-            })
-            stats["header_vs_qr_mismatch"] += 1
+        # # Л/С
+        # if header_ls and qr_ls_raw and header_ls.lower() != qr_ls_raw.lower():
+        #     discrepancies.append({
+        #         "qr_idx": qr_idx, "doc_idx": doc_idx, "page": page,
+        #         "type": ERR_HEADER_QR_MISMATCH,
+        #         "msg": f"Несовпадение Л/С в шапке и в QR\nШапка: {header_ls} QR: {qr_ls_raw}",
+        #         "header_val": header_ls, "qr_val": qr_ls_raw
+        #     })
+        #     stats["header_vs_qr_mismatch"] += 1
+
+        doc_tables = tables_by_doc.get(doc_idx, [])
+        target_table, score, _ = find_best_table_match(doc_tables, qr)
+
+        table_ls = None
+        if target_table and score > 0:
+            t_ent = get_entities_from_table(target_table)
+            table_ls = normalize_val(t_ent.get("ls_account"))
+
+
+
+        # 2. Логика проверки Лицевого Счета (Л/С)
+        if qr_ls_raw:
+            # Сценарий А: У сопоставленной таблицы есть свой собственный уникальный Л/С (например, за Электроснабжение)
+            if table_ls:
+                if not ls_accounts_match(table_ls, qr_ls_raw):
+                    discrepancies.append({
+                        "qr_idx": qr_idx, "doc_idx": doc_idx, "page": page,
+                        "type": ERR_TABLE_QR_MISMATCH,  # Это ошибка несовпадения таблицы и QR
+                        "msg": f"Несовпадение Л/С в таблице и в QR\nТаблица: {table_ls} QR: {qr_ls_raw}",
+                        "header_val": table_ls, "qr_val": qr_ls_raw
+                    })
+                    stats["header_vs_qr_mismatch"] += 1
+
+            # Сценарий Б: У таблицы нет своего Л/С — сверяем Л/С из QR с единым Л/С из шапки документа
+            elif header_ls:
+                if not ls_accounts_match(header_ls, qr_ls_raw):
+                    discrepancies.append({
+                        "qr_idx": qr_idx, "doc_idx": doc_idx, "page": page,
+                        "type": ERR_HEADER_QR_MISMATCH,  # Это ошибка несовпадения шапки и QR
+                        "msg": f"Несовпадение Л/С в шапке и в QR\nШапка: {header_ls} QR: {qr_ls_raw}",
+                        "header_val": header_ls, "qr_val": qr_ls_raw
+                    })
+                    stats["header_vs_qr_mismatch"] += 1
 
     return discrepancies, stats
 
@@ -690,54 +757,6 @@ def validate_qr_table_matching(qr_codes: list, tables: list, required_fields: li
 
 
 
-
-
-
-
-
-
-
-#
-# def run_full_validation(data: dict) -> tuple[list, dict]:
-#     ner = data.get('ner', {})
-#     tables = ner.get('tables', [])
-#     qr_codes = ner.get('qr_codes', [])
-#     headers = ner.get('headers', [])
-#
-#     if not qr_codes or not tables:
-#         return [], {"matched": 0, "mismatches": 0, "no_match": 0}
-#
-#     all_discrepancies = []
-#     global_stats = {"matched": 0, "mismatches": 0, "no_match": 0,
-#                     "header_missing_fields": 0, "header_vs_qr_mismatch": 0,
-#                     "qr_missing_fields": 0, "table_missing_fields": 0}
-#
-#     # 1. Полнота шапок
-#     d, s = validate_headers_completeness(headers)
-#     all_discrepancies.extend(d); global_stats.update(s)
-#
-#     # 2. Полнота QR
-#     d, s = validate_qr_completeness(qr_codes)
-#     all_discrepancies.extend(d); global_stats.update(s)
-#
-#     # 3. Полнота таблиц (теперь независимая!)
-#     d, s = validate_tables_completeness(tables)
-#     all_discrepancies.extend(d); global_stats.update(s)
-#
-#     # 4. Кросс-сверка Шапка ↔ QR
-#     d, s = validate_header_qr_cross(headers, qr_codes)
-#     all_discrepancies.extend(d)
-#     for k, v in s.items(): global_stats[k] = global_stats.get(k, 0) + v
-#
-#     # 5. Кросс-сверка QR и Таблица (только матчинг + значения)
-#     d, s = validate_qr_table_matching(qr_codes, tables)
-#     all_discrepancies.extend(d)
-#     for k, v in s.items(): global_stats[k] = global_stats.get(k, 0) + v
-#
-#     return all_discrepancies, global_stats
-
-# validate_3.py (Внутри функции run_full_validation)
-
 def run_full_validation(data: dict) -> tuple[list, dict]:
     ner = data.get('ner', {})
     tables = ner.get('tables', [])
@@ -777,7 +796,7 @@ def run_full_validation(data: dict) -> tuple[list, dict]:
     all_discrepancies.extend(d); global_stats.update(s)
 
     # 5. Кросс-сверка Шапка ↔ QR
-    d, s = validate_header_qr_cross(headers, qr_codes)
+    d, s = validate_header_qr_cross(headers, qr_codes, tables)
     all_discrepancies.extend(d)
     for k, v in s.items(): global_stats[k] = global_stats.get(k, 0) + v
 

@@ -32,7 +32,7 @@
         </div>
 
         <div style="display: flex; gap: 12px; align-items: center;">
-          <select id="pageSelect" style="padding: 8px 12px; border-radius: 6px; border: 1px solid #e5e7eb; font-size: 14px;"></select>
+          <select id="pageSelect" style="padding: 8px 12px; border-radius: 6px; border: 1px solid #e5e7eb; font-size: 14px; cursor: pointer;"></select>
           <a href="/checks" style="text-decoration: none;">
             <button type="button" class="btn btn-primary" style="background-color: var(--text-muted);">← К истории</button>
           </a>
@@ -48,7 +48,19 @@
 
           <div class="sidebar">
             <div class="errors-panel">
-              <h3 style="margin-top:0;">Результаты проверки</h3>
+              <!-- Шапка панели результатов с интерактивным фильтром -->
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; border-bottom: 1px solid var(--border); padding-bottom: 8px;">
+                <h3 style="margin:0; font-size: 16px; font-weight: 600;">Результаты проверки</h3>
+                <select id="filterSelect" style="padding: 4px 8px; border-radius: 6px; border: 1px solid var(--border); font-size: 12px; cursor: pointer; color: var(--text-muted); font-weight: 500;">
+                  <option value="all">Все ошибки</option>
+                  <option value="level-4-5">Важные (уровень 4+)</option>
+                  <option value="level-5">Критические (уровень 5)</option>
+                  <option value="qr">Только QR-коды</option>
+                  <option value="table">Только таблицы</option>
+                  <option value="formula">Только формулы</option>
+                  <option value="header">Только шапки</option>
+                </select>
+              </div>
               <div id="errorsList"></div>
             </div>
           </div>
@@ -62,22 +74,55 @@
     const pageMap = {{ page_map_json | safe }};
 
     const pageSelect = document.getElementById('pageSelect');
+    const filterSelect = document.getElementById('filterSelect');
     const canvasWrap = document.getElementById('canvasWrap');
     const errorsList = document.getElementById('errorsList');
+
+    // Лингвистический и технический фильтр элементов
+    function passesFilter(item, filterVal) {
+      if (filterVal === 'all') return true;
+
+      const severity = item.severity || 3;
+      if (filterVal === 'level-4-5') return severity >= 4;
+      if (filterVal === 'level-5') return severity === 5;
+
+      const kind = (item.kind || '').toLowerCase();
+      const text = (item.text || '').toLowerCase();
+
+      if (filterVal === 'qr') {
+        return kind.includes('qr') || text.includes('qr') || text.includes('куар');
+      }
+      if (filterVal === 'table') {
+        return kind.includes('table') || text.includes('таблиц');
+      }
+      if (filterVal === 'formula') {
+        return kind.includes('formula') || kind.includes('cell_error') || text.includes('формул');
+      }
+      if (filterVal === 'header') {
+        return kind.includes('header') || text.includes('шапк');
+      }
+
+      return true;
+    }
 
     function renderPage(pageNum) {
       const pg = pageMap[String(pageNum)];
       if (!pg) return;
 
+      const filterVal = filterSelect.value;
+
       canvasWrap.innerHTML = '';
       errorsList.innerHTML = '';
+
+      // Фильтруем рамки (highlights)
+      const filteredHighlights = (pg.highlights || []).filter(h => passesFilter(h, filterVal));
 
       const img = document.createElement('img');
       img.src = pg.image_url;
       img.onload = () => {
         const nw = img.naturalWidth || 1;
         const nh = img.naturalHeight || 1;
-        (pg.highlights || []).forEach(h => {
+        filteredHighlights.forEach(h => {
           const div = document.createElement('div');
           const lvl = Math.max(1, Math.min(5, h.severity || 3));
           div.className = `box level-${lvl}`;
@@ -98,16 +143,21 @@
       };
       canvasWrap.appendChild(img);
 
-      const messages = pg.messages || [];
-      if (messages.length === 0) {
+      // Фильтруем сообщения (messages)
+      const filteredMessages = (pg.messages || []).filter(m => passesFilter(m, filterVal));
+
+      if (filteredMessages.length === 0) {
         const item = document.createElement('div');
         item.className = 'err-item success';
-        item.innerHTML = `<div class="err-title">✅ Всё чисто</div><div class="err-text">Расхождений не обнаружено.</div>`;
+        item.innerHTML = `<div class="err-title">✅ Всё чисто</div><div class="err-text">Ошибок по выбранному фильтру не найдено.</div>`;
         errorsList.appendChild(item);
       } else {
-        messages.forEach(m => {
+        filteredMessages.forEach(m => {
           const item = document.createElement('div');
-          item.className = 'err-item';
+          const lvl = Math.max(1, Math.min(5, m.severity || 3));
+
+          // Присваиваем динамический класс цвета полоски
+          item.className = `err-item level-${lvl}`;
           item.innerHTML = `<div class="err-title">⚠️ ${m.title || m.kind}</div><div class="err-text">${m.text || ''}</div>`;
           errorsList.appendChild(item);
         });
@@ -135,7 +185,14 @@
       renderPage(pageNumbers[0]);
     }
 
+    // Слушатели событий изменения элементов управления
     pageSelect.addEventListener('change', (e) => renderPage(e.target.value));
+    filterSelect.addEventListener('change', () => {
+      const currentPage = pageSelect.value;
+      if (currentPage) {
+        renderPage(currentPage);
+      }
+    });
 
     // Запускаем инициализацию при загрузке страницы
     init();

@@ -1,14 +1,12 @@
 # db.py
 import os
 from datetime import time, datetime
-
+from typing import Optional
 from dotenv import load_dotenv
 from sqlalchemy import create_engine
 from sqlalchemy.orm import declarative_base, sessionmaker
-from models import Document, User, Page, ValidationReport, AnomalyIndex, FormulaRule, FieldValidationRule, \
-    ErrorDefinition
-from sqlalchemy import func  # Не забудьте импортировать func вверху файла
-
+from models import Document, User, Page, ValidationReport, AnomalyIndex, FormulaRule, FieldValidationRule, ErrorDefinition
+from sqlalchemy import func
 load_dotenv()
 
 USER = os.getenv("DB_USER")
@@ -23,10 +21,18 @@ SessionLocal = sessionmaker(bind=engine)
 Base = declarative_base()
 
 
-# === 1. РАБОТА С ДОКУМЕНТАМИ ===
+def authenticate(login: str, password: str) -> Optional[User]:
+
+    with SessionLocal() as session:
+        user = session.query(User).filter(User.login == login).first()
+        if user and user.password == password:
+            return user
+    return None
+
+
 
 def create_document(user_id: int, filename: str, path: str) -> int:
-    """Создает первичную запись о документе при его загрузке."""
+
     with SessionLocal() as session:
         new_doc = Document(
             user_id=user_id,
@@ -41,7 +47,7 @@ def create_document(user_id: int, filename: str, path: str) -> int:
 
 
 def update_document_completion(doc_id: int, status: str, total_pages: int, elapsed_seconds: int):
-    """Обновляет статус, количество страниц и время выполнения анализа документа."""
+
     mins, secs = divmod(elapsed_seconds, 60)
     hrs, mins = divmod(mins, 60)
     hrs = min(hrs, 23)  # Ограничение SQLAlchemy для Time
@@ -57,28 +63,6 @@ def update_document_completion(doc_id: int, status: str, total_pages: int, elaps
             session.commit()
 
 
-
-def update_document_status(doc_id: int, status: str):
-    with SessionLocal() as session:
-        doc = session.query(Document).filter(Document.doc_id == doc_id).first()
-        if doc:
-            doc.status = status
-            session.commit()
-
-
-def get_document_status(doc_id: int) -> str:
-    with SessionLocal() as session:
-        doc = session.query(Document).filter(Document.doc_id == doc_id).first()
-        return doc.status if doc else 'unknown'
-
-
-
-
-
-
-
-# === 2. РАБОТА СО СТРАНИЦАМИ ===
-
 def create_page_record(
     doc_id: int,
     page_num: int,
@@ -86,7 +70,7 @@ def create_page_record(
     ocr_payload: dict = None,
     ner_payload: dict = None
 ) -> int:
-    """Записывает извлеченные ocr/ner данные конкретной страницы в БД."""
+
     if ocr_payload is None:
         ocr_payload = {}
     if ner_payload is None:
@@ -106,10 +90,8 @@ def create_page_record(
         return new_page.page_id
 
 
-# === 3. РАБОТА С ОТЧЕТАМИ ВАЛИДАЦИИ ===
-
 def save_validation_report(doc_id: int, payload: dict):
-    """Сохраняет или перезаписывает отчет о валидации для конкретного документа."""
+
     with SessionLocal() as session:
         report = session.query(ValidationReport).filter(ValidationReport.doc_id == doc_id).first()
         if report:
@@ -123,14 +105,8 @@ def save_validation_report(doc_id: int, payload: dict):
         session.commit()
 
 
-# db.py (Добавьте в конец файла)
-
 def save_anomaly_index(doc_id: int, payload: dict):
-    """
-    Парсит готовый отчет о валидации (payload) и записывает
-    все обнаруженные аномалии в отдельную таблицу anomaly_index.
-    """
-    # Карта сопоставления типов ошибок с категориями для entity_ref
+
     ANOMALY_REF_MAP = {
         'header_missing_fields': 'шапка',
         'header_qr_mismatch': 'шапка',
@@ -146,14 +122,12 @@ def save_anomaly_index(doc_id: int, payload: dict):
     }
 
     with SessionLocal() as session:
-        # 1. Очищаем старые аномалии для этого документа
+
         session.query(AnomalyIndex).filter(AnomalyIndex.doc_id == doc_id).delete()
 
-        # 2. Извлекаем и записываем новые аномалии
         sub_docs = payload.get("sub_documents") or []
         for sub in sub_docs:
 
-            # А) Обрабатываем расхождения (Discrepancies)
             discrepancies = sub.get("discrepancies") or []
             for d in discrepancies:
                 anomaly_type = d.get("type")
@@ -196,22 +170,16 @@ def save_anomaly_index(doc_id: int, payload: dict):
         session.commit()
 
 
-
-
 def get_document_checks_history(user_id: int) -> tuple[list, bool]:
-    """
-    Возвращает историю проверок документов, имя автора
-    и агрегированную статистику найденных аномалий по категориям.
-    """
+
     with SessionLocal() as session:
-        # 1. Проверяем роль пользователя
+
         user = session.query(User).filter(User.id == user_id).first()
         if not user:
             return [], False
 
         is_admin = (user.role == 'admin')
 
-        # 2. Выполняем JOIN документов и пользователей
         query = session.query(Document, User.login).join(
             User, Document.user_id == User.id
         )
@@ -221,7 +189,6 @@ def get_document_checks_history(user_id: int) -> tuple[list, bool]:
 
         results = query.order_by(Document.uploaded_at.desc()).all()
 
-        # 3. Для каждого документа собираем статистику аномалий из таблицы anomaly_index
         final_list = []
         for doc, uploader_login in results:
             counts_query = session.query(
@@ -233,23 +200,11 @@ def get_document_checks_history(user_id: int) -> tuple[list, bool]:
                 AnomalyIndex.entity_ref
             ).all()
 
-            # Превращаем результаты запроса в словарь, например: {"таблица": 5, "формула": 2}
             anomaly_counts = {ref: count for ref, count in counts_query if ref}
 
-            # Добавляем словарь третьим элементом в кортеж
             final_list.append((doc, uploader_login, anomaly_counts))
 
         return final_list, is_admin
-
-
-
-
-
-
-
-
-
-
 
 def get_document_compiled_view(doc_id: int, user_id: int) -> dict | None:
 
@@ -261,12 +216,10 @@ def get_document_compiled_view(doc_id: int, user_id: int) -> dict | None:
         if not user:
             return None
 
-        # 2. Проверяем документ
         doc = session.query(Document).filter(Document.doc_id == doc_id).first()
         if not doc:
             return None
 
-        # 3. Безопасность: администратор видит все, оператор — только свои документы
         is_admin = (user.role == 'admin')
         if not is_admin and doc.user_id != user_id:
             return None
@@ -277,8 +230,6 @@ def get_document_compiled_view(doc_id: int, user_id: int) -> dict | None:
 
     if not pages:
         return None
-
-    # Агрегируем сущности NER со всех страниц документа
     tables = []
     qr_codes = []
     headers = []
@@ -294,7 +245,6 @@ def get_document_compiled_view(doc_id: int, user_id: int) -> dict | None:
         "headers": headers
     }
 
-    # Собираем все расхождения и ошибки формул из сохраненного отчета
     discrepancies = []
     formula_errors = []
     if report and report.report_payload:
@@ -334,8 +284,6 @@ def get_document_compiled_view(doc_id: int, user_id: int) -> dict | None:
     }
 
 
-# db.py (Добавьте в самый конец файла)
-
 def get_formula_rules() -> list[dict]:
     """Возвращает список всех правил формул из базы данных."""
     with SessionLocal() as session:
@@ -351,14 +299,8 @@ def get_formula_rules() -> list[dict]:
             for r in rules
         ]
 
-
-# db.py (Добавьте в конец файла)
-
 def get_error_definitions() -> dict[str, dict]:
-    """
-    Возвращает весь справочник определений ошибок из базы данных
-    в виде быстрого словаря для O(1) поиска.
-    """
+
     with SessionLocal() as session:
         defs = session.query(ErrorDefinition).all()
         return {
@@ -371,15 +313,8 @@ def get_error_definitions() -> dict[str, dict]:
             for d in defs
         }
 
-# db.py (Добавьте в самый конец файла)
-
-# db.py
-
 def get_field_validation_rules() -> dict[str, dict]:
-    """
-    Возвращает словарь активных правил проверки полей из БД.
-    Формат: { 'шапка': { 'rule_id': ID, 'fields': [...] } }
-    """
+
     with SessionLocal() as session:
         rules = (
             session.query(FieldValidationRule)
@@ -393,9 +328,6 @@ def get_field_validation_rules() -> dict[str, dict]:
             }
             for r in rules
         }
-
-
-# db.py (Добавьте эту функцию в самый конец файла)
 
 def get_user_by_id(user_id: int) -> User | None:
     """Возвращает объект пользователя по его уникальному ID."""
