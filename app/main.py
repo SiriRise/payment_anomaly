@@ -1,11 +1,10 @@
-# main.py
 import os
 from contextlib import asynccontextmanager
 from functools import partial
 import json
 
 import anyio
-from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile, BackgroundTasks
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -17,7 +16,7 @@ from utils import TEMPLATES_DIR, OUTPUT_IMAGES_DIR, is_pdf
 
 
 def warm_spacy() -> None:
-    from ner_5_server import warm_spacy as ws
+    from ner_server import warm_spacy as ws
     ws()
 
 
@@ -35,8 +34,6 @@ app.mount("/output-images", StaticFiles(directory=str(OUTPUT_IMAGES_DIR)), name=
 if os.path.exists("static"):
     app.mount("/static", StaticFiles(directory="static"), name="static")
 
-
-# === ВЕБ-ИНТЕРФЕЙС И СТРИМИНГ ===
 
 @app.get("/", response_class=HTMLResponse)
 async def index(request: Request):
@@ -62,17 +59,6 @@ async def parse_pdf_stream(
     return StreamingResponse(generator, media_type="application/x-ndjson")
 
 
-
-
-
-
-
-
-
-
-
-# === ЧИСТЫЙ И ОТКРЫТЫЙ REST API (БЕЗ ТОКЕНОВ) ===
-
 @app.post("/api/v1/validate")
 async def validate_pdf_api(
         file: UploadFile = File(...),
@@ -81,7 +67,6 @@ async def validate_pdf_api(
     if not file.filename or not is_pdf(file.filename, file.content_type):
         raise HTTPException(status_code=400, detail="Неверный формат файла. Требуется PDF.")
 
-    # Используем фиксированный системный ID для запросов по API
     api_user_id = 1
 
     try:
@@ -91,21 +76,17 @@ async def validate_pdf_api(
         raise HTTPException(status_code=500, detail=f"Внутренняя ошибка обработки: {str(e)}")
 
 
-# === ВЕБ-АВТОРИЗАЦИЯ ===
-
 @app.get("/login", response_class=HTMLResponse)
 async def login_page(request: Request):
     return templates.TemplateResponse(
         request=request, name="login.html", context={"error": None}
     )
 
-
 @app.post("/login")
 async def login_submit(request: Request, login: str = Form(...), password: str = Form(...)):
     user = db.authenticate(login, password)
     if user:
         response = RedirectResponse(url="/", status_code=303)
-        # Сохраняем user_id напрямую в куку
         response.set_cookie(
             key="user_id", value=str(user.id),
             httponly=True, samesite="lax", max_age=8 * 3600
@@ -115,13 +96,11 @@ async def login_submit(request: Request, login: str = Form(...), password: str =
         request=request, name="login.html", context={"error": "Неверный логин или пароль"}
     )
 
-
 @app.get("/logout")
-async def logout_route(request: Request):
+async def logout_route():
     response = RedirectResponse(url="/login", status_code=303)
     response.delete_cookie("user_id")
     return response
-
 
 @app.get("/checks", response_class=HTMLResponse)
 async def checks_history(request: Request):
@@ -132,7 +111,6 @@ async def checks_history(request: Request):
     user_id = int(user_id_str)
     docs_with_users, is_admin = db.get_document_checks_history(user_id)
 
-    # Ищем имя текущего пользователя для интерфейса
     user_obj = db.get_user_by_id(user_id)
     user_login = user_obj.login if user_obj else "Пользователь"
 
