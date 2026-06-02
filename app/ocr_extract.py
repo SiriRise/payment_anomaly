@@ -1,11 +1,10 @@
 from __future__ import annotations
-
 import json
 import os
+import re
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
-
 import cv2
 import easyocr
 import numpy as np
@@ -51,7 +50,6 @@ def extract_header_text(img_cv: np.ndarray, doc_info: dict[str, Any], *, reader:
     result = reader.readtext(header_crop, detail=0, min_size=1)
 
     text = " ".join(result) if result else ""
-    #print(text+"\n")
     return {"full_text": text.strip()}
 
 
@@ -102,24 +100,22 @@ def extract_cell_text(img_cv: np.ndarray, abs_x: int, abs_y: int, w: int, h: int
     WIDTH_THRESHOLD = 250
     HEIGHT_THRESHOLD = 40
 
-    # 3. Выбор метода
-    if w > WIDTH_THRESHOLD and h > HEIGHT_THRESHOLD:
+    if w > WIDTH_THRESHOLD and h >= HEIGHT_THRESHOLD:
+        # result = reader.readtext(cell_img, detail=0,paragraph=True)
+        result = reader.readtext(
+            cell_img,
+            detail=0,
+            paragraph=True,          # Группируем близкие строки в абзацы
+        )
 
-        result = reader.readtext(cell_img, detail=0, min_size=2,paragraph=True)
         text = " ".join(result)
-        #print(text)
 
     else:
-
         _, thresh = cv2.threshold(cell_img, 127, 255, cv2.THRESH_BINARY_INV)
-
         coords = cv2.findNonZero(thresh)
-
         if coords is None:
-
             crop = cell_img
         else:
-
             bx, by, bw, bh = cv2.boundingRect(coords)
 
             pad = 3
@@ -134,20 +130,17 @@ def extract_cell_text(img_cv: np.ndarray, abs_x: int, abs_y: int, w: int, h: int
                 return ""
         if crop is None or crop.size == 0:
             return ""
-
         result = reader.recognize(crop, detail=0)
         text = result[0] if result else ""
         filename = SAVE_DIR / f"crop____{text}_{x1}_test.jpg"
 
         cv2.imwrite(filename, crop)
-
     text = text.strip()
-
+    print(text,"--------------------", w, h)
     return text
 
-
-def enrich_structures_with_ocr(structures: list[dict[str, Any]], images_folder: str | Path = "output_images",
-                               max_workers: int = 4, use_gpu: bool = True, ) -> list[dict[str, Any]]:
+def run_recognition(structures: list[dict[str, Any]], images_folder: str | Path = "output_images",
+                    max_workers: int = 4, use_gpu: bool = True, ) -> list[dict[str, Any]]:
     images_folder = Path(images_folder)
     all_results: list[dict[str, Any]] = []
     doc_headers: dict[int, dict[str, Any]] = {}
@@ -263,7 +256,6 @@ def enrich_structures_with_ocr(structures: list[dict[str, Any]], images_folder: 
             all_results.append(doc_info)
     json_string = json.dumps(all_results)
 
-    # Записываем строку в файл
     with open('data2.json', 'w', encoding='utf-8') as f:
         f.write(json_string)
 

@@ -148,3 +148,28 @@ async def check_details(request: Request, doc_id: int):
             "page_map_json": page_map_json
         }
     )
+
+
+# main.py (Добавьте эти эндпоинты к GET-запросам)
+
+@app.get("/statistics", response_class=HTMLResponse)
+async def statistics_page(request: Request):
+    """Отображает интерактивную страницу дашборда статистики."""
+    user_id = request.cookies.get("user_id")
+    if not user_id:
+        return RedirectResponse(url="/login", status_code=303)
+    return templates.TemplateResponse(request, "statistics.html", {"request": request})
+
+
+@app.get("/api/v1/statistics")
+async def get_statistics_api(request: Request, start_date: str, end_date: str):
+    """Возвращает JSON со статистикой для динамического обновления графиков."""
+    user_id = request.cookies.get("user_id")
+    if not user_id:
+        raise HTTPException(status_code=401, detail="Требуется авторизация")
+
+    try:
+        stats = db.get_anomalies_statistics(start_date, end_date)
+        return stats
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Ошибка обработки дат или БД: {str(e)}")

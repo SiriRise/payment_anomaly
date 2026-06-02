@@ -397,7 +397,6 @@ def finalize_formula_validation(state: DocProcessingState) -> list:
 
                 }],
             }
-            # Записываем ошибку напрямую в объект состояния
             state.errors.append(err)
             state.stats["errors_count"] += 1
             late_errors.append(err)
@@ -546,8 +545,15 @@ def validate_tables_completeness(tables: list, required_fields: list[str], rule_
     for t in tables:
         entities = get_entities_from_table(t)
 
-        present_fields = [f for f in required_fields if normalize_val(entities.get(f))]
-        missing_fields = [f for f in required_fields if not normalize_val(entities.get(f))]
+        # === ИНТЕЛЛЕКТУАЛЬНЫЙ СКИП КПП ДЛЯ ИП ===
+        is_ie = entities.get("ie_account") is True
+
+        # Если это ИП, то КПП (kpp) не является обязательным полем — удаляем его из проверки!
+        fields_to_check = [f for f in required_fields if not (is_ie and f == "kpp")]
+
+
+        present_fields = [f for f in fields_to_check if normalize_val(entities.get(f))]
+        missing_fields = [f for f in fields_to_check if not normalize_val(entities.get(f))]
 
         if present_fields and missing_fields:
             missing_display = [FIELD_DISPLAY_NAMES.get(f, f).upper() for f in missing_fields]

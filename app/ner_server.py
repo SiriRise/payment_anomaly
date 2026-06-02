@@ -27,13 +27,13 @@ def normalize_ls(ls_account: str) -> str:
 
     # Соответствие русских букв и цифр
     replacements = {
-        'З': '3',  # русская З на цифру 3
+        'З': '3',
         'з': '3',
-        'О': '0',  # русская О на ноль
+        'О': '0',
         'о': '0',
-        'В': '8',  # русская В на 8 (не всегда, но часто)
+        'В': '8',
         'в': '8',
-        'С': '5',  # русская С на 5 (иногда)
+        'С': '5',
         'с': '5'
 
     }
@@ -101,6 +101,17 @@ def create_requisites_matcher() -> Matcher:
             ]
         ],
     )
+
+    matcher.add(
+        "IE_TAG",
+        [
+            [
+                {"LOWER": {"IN": ["ип"]}},
+            ]
+        ],
+    )
+
+
 
     kpp_variants = ["кпп", "kpp"]
     matcher.add(
@@ -253,21 +264,10 @@ def extract_entities_from_text(text: str, matcher: Matcher) -> dict:
     for match_id, start, end in matches:
         rule_name = matcher.vocab.strings[match_id]
         span = doc[start:end]
-        # if rule_name == "LS_TAG":
-        #     for i in range(start, len(doc)):
-        #         if doc[i].text == ":":
-        #             if i + 1 < len(doc):
-        #                 account = normalize_ls(doc[i + 1].text)
-        #                 #print(f"{account:#^100}")
-        #                 result["ls_account"] = account
-        #                 break
-        #     continue
         if rule_name == "LS_TAG":
             account = None
-            # Обходим токены совпадения с конца в начало
             for token in reversed(span):
                 text_clean = token.text.strip('.,:; ')
-                # Если токен содержит хотя бы одну цифру (или букву-замену), это наш Л/С!
                 if text_clean and any(c.isdigit() or c in 'ЗзОоВвСс' for c in text_clean):
                     account = normalize_ls(text_clean)
                     break
@@ -292,6 +292,10 @@ def extract_entities_from_text(text: str, matcher: Matcher) -> dict:
             address_clean = address.rstrip(';,. ')
             result["address"] = address_clean
 
+        if rule_name == "IE_TAG":
+            if "ie_account" not in result:
+                result["ie_account"] = True
+
         if rule_name == "INN_TAG":
             if "inn" not in result:
                 result["inn"] = clean_num
@@ -312,6 +316,7 @@ def extract_entities_from_text(text: str, matcher: Matcher) -> dict:
         elif rule_name == "RS_TAG":
             if "rs_account" not in result:
                 result["rs_account"] = clean_num
+
 
     return result
 
@@ -336,48 +341,9 @@ def iter_cells(table: dict):
                 yield cell, rn
 
 
-# def table_record(table: dict, page: int, doc_idx: int, matcher: Matcher) -> dict:
-#     texts = []
-#     cells_data = []
-#
-#     for cell, rn in iter_cells(table):
-#         ct = cell.get("text", "").strip()
-#         if ct:
-#             texts.append(ct)
-#
-#         cells_data.append({
-#             "cell_idx": cell.get("cell_idx", 0),
-#             "row_num": rn,
-#             "col_num": cell.get("col_num", 0),
-#             "colspan": cell.get("colspan", 1),
-#             "text": ct,
-#             "coords": {
-#                 "x": cell.get("abs_x", 0),
-#                 "y": cell.get("abs_y", 0),
-#                 "w": cell.get("w", 0),
-#                 "h": cell.get("h", 0)
-#             }
-#         })
-#
-#     blob = " ".join(texts)
-#     table_entities = extract_entities_from_text(blob, matcher) if blob else {}
-#
-#     return {
-#         "page": page,
-#         "doc_idx": doc_idx,
-#         "table_idx": table.get("table_idx", 0),
-#         "cells_data": cells_data,
-#         "extracted_entities": table_entities,
-#         "table_coords": {k: table.get(k, 0) for k in ("x", "y", "w", "h")},
-#     }
-
-
-# ner_5_server.py (Исправленная функция)
-
 def table_record(table: dict, page: int, doc_idx: int, matcher: Matcher) -> dict:
     cells_data = []
 
-    # Собираем данные ячеек
     for cell, rn in iter_cells(table):
         ct = cell.get("text", "").strip()
         cells_data.append({
@@ -394,16 +360,12 @@ def table_record(table: dict, page: int, doc_idx: int, matcher: Matcher) -> dict
             }
         })
 
-    # === ИСПРАВЛЕНИЕ: Извлекаем реквизиты строго ЯЧЕЙКА ЗА ЯЧЕЙКОЙ ===
-    # Это полностью предотвращает ложный захват данных из соседних колонок
     table_entities = {}
     for c in cells_data:
         cell_text = c["text"]
-        # Запускаем лингвистический анализ только для ячеек с осмысленным текстом (от 5 символов)
-        # if cell_text and len(cell_text) >= 5:
+
         cell_entities = extract_entities_from_text(cell_text, matcher)
 
-        # Объединяем найденные в ячейке реквизиты в общий словарь таблицы
         for k, v in cell_entities.items():
             if v and not table_entities.get(k):
                 table_entities[k] = v
@@ -416,8 +378,6 @@ def table_record(table: dict, page: int, doc_idx: int, matcher: Matcher) -> dict
         "extracted_entities": table_entities,
         "table_coords": {k: table.get(k, 0) for k in ("x", "y", "w", "h")},
     }
-
-
 
 
 def classify_table(table_rec: dict) -> dict:
@@ -434,9 +394,6 @@ def classify_table(table_rec: dict) -> dict:
         if c.get("row_num"):
             table_words.update(re.findall(r'[а-яё./,:]+', c.get("text", "").strip().lower()))
 
-    print(table_words)
-
-    # === 1. РАСЧЁТНЫЕ ТАБЛИЦЫ (счета, акты, начисления) ===
     billing_keywords = {"всего:", "итого:", "инн", "бик", "кпп"}
     if billing_keywords & table_words:
         table_rec.update({"table_type": "billing", "is_target": True})
@@ -460,13 +417,10 @@ def ner_from_pages(pages: list[dict]) -> dict[str, Any]:
         p = item["page"]
         di = item.get("doc_idx", 1)
         h = (item.get("header") or {}).get("full_text") or ""
-        # print(h)
 
         if str(h).strip():
             ent = extract_entities_from_text(h, matcher)
 
-            #if ent:
-            print("ЕСТЬ")
             hdrs.append(
                 {
                     "page": p,
@@ -474,7 +428,6 @@ def ner_from_pages(pages: list[dict]) -> dict[str, Any]:
                     "is_new_doc": item.get("is_new_doc", False),
                     "extracted_entities": {
                         **ent,
-
                     },
                 }
             )

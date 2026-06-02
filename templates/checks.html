@@ -73,12 +73,34 @@
     <div class="card">
       <div class="header-area">
         <h1 style="margin: 0;">История проверок платежных документов</h1>
-        <a href="/" class="btn-back">
-          <button type="button" class="btn btn-primary">← На главную</button>
-        </a>
+        <div style="display: flex; gap: 12px; align-items: center;">
+          <a href="/statistics" style="text-decoration: none;">
+            <button type="button" class="btn btn-primary" style="background-color: var(--warning);">Статистика</button>
+          </a>
+          <a href="/" class="btn-back">
+            <button type="button" class="btn btn-primary">← На главную</button>
+          </a>
+        </div>
       </div>
 
-      <!-- templates/checks.html -->
+      <!-- Панель интерактивных фильтров истории -->
+      <div style="display: flex; gap: 16px; margin-top: 16px; align-items: center; background: #f9fafb; padding: 12px 16px; border-radius: 8px; border: 1px solid var(--border); margin-bottom: 16px;">
+        <div style="display: flex; align-items: center; gap: 8px; flex-grow: 1;">
+          <span style="font-size: 14px; font-weight: 600; color: var(--text-main);">Поиск:</span>
+          <input type="text" id="searchFilename" placeholder="Введите название файла для фильтрации..." style="flex-grow: 1; padding: 8px 12px; border: 1px solid var(--border); border-radius: 6px; font-size: 14px; outline: none; background: white;">
+        </div>
+        <div style="display: flex; align-items: center; gap: 8px; width: 320px;">
+          <span style="font-size: 14px; font-weight: 600; color: var(--text-main);">Тип ошибки:</span>
+          <select id="filterAnomalyType" style="flex-grow: 1; padding: 8px 12px; border: 1px solid var(--border); border-radius: 6px; font-size: 14px; cursor: pointer; color: var(--text-muted); background: white;">
+            <option value="all">Все документы</option>
+            <option value="шапка">С ошибками в шапке</option>
+            <option value="таблица">С ошибками в таблицах</option>
+            <option value="формула">С ошибками в формулах</option>
+            <option value="qr">С ошибками в QR-кодах</option>
+            <option value="clean">Без ошибок (успешные)</option>
+          </select>
+        </div>
+      </div>
 
       <div class="table-container">
         {% if documents %}
@@ -94,13 +116,14 @@
               <th style="width: 120px;">Статус</th>
               <th style="width: 180px;">Дата загрузки</th>
               <th style="width: 120px;">Время анализа</th>
-              <th style="width: 180px;">Найдено ошибок</th> <!-- ДОБАВЛЕННЫЙ ЗАГОЛОВОК -->
+              <th style="width: 180px;">Найдено ошибок</th>
               <th style="width: 120px; text-align: center;">Действие</th>
             </tr>
           </thead>
           <tbody>
             {% for doc, uploader_login, anomaly_counts in documents %}
-            <tr>
+            <!-- Внедряем скрытые мета-атрибуты для мгновенной JS фильтрации -->
+            <tr data-filename="{{ doc.filename.lower() }}" data-anomalies="{% if anomaly_counts %}{{ anomaly_counts.keys() | join(',') | lower }}{% else %}clean{% endif %}">
               <td style="color: var(--text-muted); font-weight: 500;">#{{ doc.doc_id }}</td>
               {% if is_admin %}
               <td style="font-weight: 600; color: var(--primary);">{{ uploader_login }}</td>
@@ -119,7 +142,6 @@
               <td>{{ doc.uploaded_at.strftime('%d.%m.%Y %H:%M') if doc.uploaded_at else '—' }}</td>
               <td>{{ doc.processing_sec.strftime('%H:%M:%S') if doc.processing_sec else '—' }}</td>
 
-              <!-- === НОВАЯ КОЛОНКА С СТАТИСТИКОЙ ОШИБОК === -->
               <td>
                 {% if anomaly_counts %}
                   <div style="display: flex; flex-direction: column; gap: 4px; font-size: 13px;">
@@ -131,7 +153,7 @@
                   </div>
                 {% else %}
                   {% if doc.status == 'completed' %}
-                    <span style="color: var(--success); font-weight: 600; font-size: 13px;">✅ Ошибок нет</span>
+                    <span style="color: var(--success); font-weight: 600; font-size: 13px;">Ошибок нет</span>
                   {% else %}
                     <span style="color: var(--text-muted); font-size: 13px;">—</span>
                   {% endif %}
@@ -153,7 +175,7 @@
         </table>
         {% else %}
         <div style="text-align: center; padding: 48px 20px; color: var(--text-muted);">
-          <span style="font-size: 48px; display: block; margin-bottom: 16px;">📁</span>
+          <span style="font-size: 48px; display: block; margin-bottom: 16px;"></span>
           <div style="font-size: 16px; font-weight: 500; margin-bottom: 4px;">История пуста</div>
           <div style="font-size: 14px;">Здесь будут отображаться проверенные документы.</div>
         </div>
@@ -161,5 +183,72 @@
       </div>
     </div>
   </div>
+
+  <script>
+    const searchInput = document.getElementById('searchFilename');
+    const filterSelect = document.getElementById('filterAnomalyType');
+
+    // Функция мгновенной фильтрации таблицы без перезагрузки
+    function filterTable() {
+      const query = searchInput.value.toLowerCase().trim();
+      const selectedType = filterSelect.value;
+
+      const rows = document.querySelectorAll('tbody tr:not(#noResultsRow)');
+      let visibleCount = 0;
+
+      rows.forEach(row => {
+        const filename = row.getAttribute('data-filename') || '';
+        const anomalies = row.getAttribute('data-anomalies') || '';
+
+        // 1. Проверяем текстовый поиск имени файла
+        const matchesSearch = filename.includes(query);
+
+        // 2. Проверяем фильтр по типу ошибки
+        let matchesType = true;
+        if (selectedType !== 'all') {
+          if (selectedType === 'clean') {
+            matchesType = (anomalies === 'clean');
+          } else {
+            matchesType = anomalies.includes(selectedType);
+          }
+        }
+
+        // Если оба условия совпали — показываем строку, иначе скрываем
+        if (matchesSearch && matchesType) {
+          row.style.display = '';
+          visibleCount++;
+        } else {
+          row.style.display = 'none';
+        }
+      });
+
+      // Логика отображения заглушки "Ничего не найдено"
+      let noResultsRow = document.getElementById('noResultsRow');
+      if (visibleCount === 0) {
+        if (!noResultsRow) {
+          const tbody = document.querySelector('tbody');
+          const colCount = document.querySelectorAll('thead th').length;
+
+          noResultsRow = document.createElement('tr');
+          noResultsRow.id = 'noResultsRow';
+          noResultsRow.innerHTML = `
+            <td colspan="${colCount}" style="text-align: center; padding: 48px; color: var(--text-muted);">
+              <span style="font-size: 32px; display: block; margin-bottom: 8px;"></span>
+              Ничего не найдено по вашему запросу
+            </td>
+          `;
+          tbody.appendChild(noResultsRow);
+        }
+      } else {
+        if (noResultsRow) {
+          noResultsRow.remove();
+        }
+      }
+    }
+
+    // Навешиваем слушатели событий
+    searchInput.addEventListener('input', filterTable);
+    filterSelect.addEventListener('change', filterTable);
+  </script>
 </body>
 </html>

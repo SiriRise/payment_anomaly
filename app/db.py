@@ -208,7 +208,7 @@ def get_document_checks_history(user_id: int) -> tuple[list, bool]:
 
 def get_document_compiled_view(doc_id: int, user_id: int) -> dict | None:
 
-    from views import _build_validation_view
+    from views import build_validation_view
 
     with SessionLocal() as session:
         # 1. Проверяем пользователя
@@ -256,7 +256,7 @@ def get_document_compiled_view(doc_id: int, user_id: int) -> dict | None:
     formula_result = {"errors": formula_errors}
 
     # Генерируем Highlights-разметку страниц
-    view = _build_validation_view(
+    view = build_validation_view(
         ner_data=ner_data,
         discrepancies=discrepancies,
         formula_result=formula_result,
@@ -333,3 +333,88 @@ def get_user_by_id(user_id: int) -> User | None:
     """Возвращает объект пользователя по его уникальному ID."""
     with SessionLocal() as session:
         return session.query(User).filter(User.id == user_id).first()
+
+
+# db.py (Добавьте в самый конец файла)
+
+# db.py
+
+def get_anomalies_statistics(start_str: str, end_str: str) -> dict:
+    """
+    Вычисляет агрегированную статистику аномалий за указанный диапазон дат.
+    Гарантирует наличие всех 5 уровней важности в ответе и сортирует их по убыванию.
+    """
+    from sqlalchemy import func
+
+    start_date = datetime.strptime(start_str, "%Y-%m-%d")
+    end_date = datetime.strptime(end_str, "%Y-%m-%d").replace(hour=23, minute=59, second=59)
+
+    with SessionLocal() as session:
+        # Базовый запрос
+        base_query = session.query(AnomalyIndex).join(
+            Document, AnomalyIndex.doc_id == Document.doc_id
+        ).filter(
+            Document.uploaded_at >= start_date,
+            Document.uploaded_at <= end_date
+        )
+
+        total_count = base_query.count()
+
+        # 1. Распределение по типам ошибок (по убыванию)
+        type_stats_query = session.query(
+            ErrorDefinition.display_name,
+            func.count(AnomalyIndex.anomaly_id)
+        ).join(
+            Document, AnomalyIndex.doc_id == Document.doc_id
+        ).join(
+            ErrorDefinition, AnomalyIndex.anomaly_type == ErrorDefinition.error_type
+        ).filter(
+            Document.uploaded_at >= start_date,
+            Document.uploaded_at <= end_date
+        ).group_by(
+            ErrorDefinition.display_name
+        ).order_by(
+            func.count(AnomalyIndex.anomaly_id).desc()
+        ).all()
+
+        type_stats = [{"name": name, "count": count} for name, count in type_stats_query]
+
+        # 2. Распределение по уровням важности
+        severity_stats_query = session.query(
+            ErrorDefinition.default_severity,
+            func.count(AnomalyIndex.anomaly_id)
+        ).join(
+            Document, AnomalyIndex.doc_id == Document.doc_id
+        ).join(
+            ErrorDefinition, AnomalyIndex.anomaly_type == ErrorDefinition.error_type
+        ).filter(
+            Document.uploaded_at >= start_date,
+            Document.uploaded_at <= end_date
+        ).group_by(
+            ErrorDefinition.default_severity
+        ).all()
+
+        # Инициализируем карту для ВСЕХ уровней от 1 до 5 нулями
+        full_severity_map = {1: 0, 2: 0, 3: 0, 4: 0, 5: 0}
+        for sev, count in severity_stats_query:
+            if sev in full_severity_map:
+                full_severity_map[sev] = count
+
+        # Конвертируем в список словарей
+        severity_stats_list = [
+            {"level": sev, "count": count}
+            for sev, count in full_severity_map.items()
+        ]
+
+        # Сортируем список по убыванию количества ошибок (descending)
+        severity_stats_sorted = sorted(
+            severity_stats_list,
+            key=lambda x: x["count"],
+            reverse=True
+        )
+
+        return {
+            "total_count": total_count,
+            "type_stats": type_stats,
+            "severity_stats": severity_stats_sorted  # Отдаем гарантированно полный и отсортированный список
+        }

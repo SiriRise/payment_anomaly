@@ -1,0 +1,245 @@
+<!-- templates/statistics.html -->
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Статистика аномалий</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <style>
+    .header-area {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 24px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 16px;
+    }
+
+    .filter-panel {
+      display: flex;
+      gap: 16px;
+      align-items: center;
+      background: #f9fafb;
+      padding: 16px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      margin-bottom: 24px;
+    }
+
+    .filter-panel input[type="date"] {
+      padding: 8px 12px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      font-family: inherit;
+      font-size: 14px;
+    }
+
+    .dashboard-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 24px;
+      margin-top: 24px;
+    }
+
+    .stat-card {
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+    }
+
+    .total-badge {
+      font-size: 48px;
+      font-weight: 800;
+      color: var(--primary);
+      margin: 16px 0;
+    }
+
+    /* Стили кастомных графиков-полос */
+    .chart-row {
+      display: flex;
+      align-items: center;
+      margin-bottom: 16px;
+    }
+    .chart-label {
+      width: 220px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-main);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .chart-bar-container {
+      flex-grow: 1;
+      background: #f3f4f6;
+      height: 12px;
+      border-radius: 6px;
+      overflow: hidden;
+      margin: 0 16px;
+    }
+    .chart-bar {
+      height: 100%;
+      border-radius: 6px;
+      width: 0;
+      transition: width 0.6s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    .chart-value {
+      width: 50px;
+      text-align: right;
+      font-size: 13px;
+      font-weight: 700;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="card">
+      <div class="header-area">
+        <div>
+          <h1 style="margin: 0;">Дашборд статистики аномалий</h1>
+          <div style="font-size: 14px; color: var(--text-muted); margin-top: 4px;">Аналитика качества платежных документов</div>
+        </div>
+        <a href="/checks" style="text-decoration: none;">
+          <button type="button" class="btn btn-primary" style="background-color: var(--text-muted);">← К истории</button>
+        </a>
+      </div>
+
+      <!-- Фильтры дат -->
+      <div class="filter-panel">
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <span style="font-size: 14px; font-weight: 600;">Период с:</span>
+          <input type="date" id="startDate">
+        </div>
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <span style="font-size: 14px; font-weight: 600;">по:</span>
+          <input type="date" id="endDate">
+        </div>
+        <button id="updateBtn" type="button" class="btn btn-primary" style="padding: 8px 16px;">Применить</button>
+      </div>
+
+      <!-- Сетка графиков -->
+      <div class="dashboard-grid">
+        <!-- Карточка 1: Общий объем -->
+        <div class="stat-card" style="grid-column: span 2; text-align: center;">
+          <h3 style="margin:0; font-size: 16px; color: var(--text-muted);">Всего обнаружено аномалий за период</h3>
+          <div id="totalCount" class="total-badge">0</div>
+          <div style="font-size: 13px; color: var(--text-muted);">требующих внимания оператора</div>
+        </div>
+
+        <!-- Карточка 2: Распределение по типам -->
+        <div class="stat-card">
+          <h3 style="margin:0 0 20px 0; font-size: 16px; border-bottom: 1px solid var(--border); padding-bottom: 10px;">Распределение по типам ошибок</h3>
+          <div id="typesChartContainer"></div>
+        </div>
+
+        <!-- Карточка 3: Распределение по серьезности -->
+        <div class="stat-card">
+          <h3 style="margin:0 0 20px 0; font-size: 16px; border-bottom: 1px solid var(--border); padding-bottom: 10px;">Распределение по уровням важности</h3>
+          <div id="severityChartContainer"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const startDateEl = document.getElementById('startDate');
+    const endDateEl = document.getElementById('endDate');
+    const updateBtn = document.getElementById('updateBtn');
+
+    // Цвета важности обновлены строго по вашей новой спецификации
+    const SEVERITY_COLORS = {
+      1: '#A0AEC0', // Низкий (Серый)
+      2: '#38A169', // Умеренный (Зеленый)
+      3: '#ECC94B', // Средний (Желтый)
+      4: '#DD6B20', // Высокий (Оранжевый)
+      5: '#E53E3E'  // Критический (Красный)
+    };
+
+    // Автоматический выбор диапазона (последние 30 дней) при загрузке страницы
+    function setDefaultDates() {
+      const today = new Date().toISOString().split('T')[0];
+      const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+      startDateEl.value = thirtyDaysAgo;
+      endDateEl.value = today;
+    }
+
+    async function loadStatistics() {
+      const start = startDateEl.value;
+      const end = endDateEl.value;
+
+      try {
+        const resp = await fetch(`/api/v1/statistics?start_date=${start}&end_date=${end}`);
+        if (!resp.ok) throw new Error("Ошибка БД");
+
+        const data = await resp.json();
+
+        // 1. Общее количество
+        document.getElementById('totalCount').textContent = data.total_count;
+
+        // 2. Строим график типов ошибок
+        const typesContainer = document.getElementById('typesChartContainer');
+        typesContainer.innerHTML = '';
+
+        if (data.type_stats.length === 0) {
+          typesContainer.innerHTML = '<div style="text-align:center; padding: 40px; color: var(--text-muted);">Ошибок не найдено</div>';
+        } else {
+          const maxVal = Math.max(...data.type_stats.map(s => s.count));
+
+          data.type_stats.forEach(s => {
+            const percent = ((s.count / maxVal) * 100).toFixed(1);
+            const row = document.createElement('div');
+            row.className = 'chart-row';
+            row.innerHTML = `
+              <div class="chart-label" title="${s.name}">${s.name}</div>
+              <div class="chart-bar-container">
+                <div class="chart-bar" style="width: ${percent}%; background-color: var(--primary);"></div>
+              </div>
+              <div class="chart-value">${s.count}</div>
+            `;
+            typesContainer.appendChild(row);
+          });
+        }
+
+        // 3. Строим график распределения важности
+        const sevContainer = document.getElementById('severityChartContainer');
+        sevContainer.innerHTML = '';
+
+        if (data.severity_stats.length === 0) {
+          sevContainer.innerHTML = '<div style="text-align:center; padding: 40px; color: var(--text-muted);">Ошибок не найдено</div>';
+        } else {
+          const maxVal = Math.max(...data.severity_stats.map(s => s.count));
+
+          data.severity_stats.forEach(s => {
+            // Защита от деления на ноль
+            const percent = maxVal > 0 ? ((s.count / maxVal) * 100).toFixed(1) : 0;
+            const color = SEVERITY_COLORS[s.level] || 'var(--primary)';
+            const row = document.createElement('div');
+            row.className = 'chart-row';
+            row.innerHTML = `
+              <div class="chart-label">Уровень ${s.level}</div>
+              <div class="chart-bar-container">
+                <div class="chart-bar" style="width: ${percent}%; background-color: ${color};"></div>
+              </div>
+              <div class="chart-value">${s.count}</div>
+            `;
+            sevContainer.appendChild(row);
+          });
+        }
+
+      } catch (e) {
+        alert("Не удалось загрузить данные статистики: " + e.message);
+      }
+    }
+
+    // Инициализация при загрузке
+    setDefaultDates();
+    loadStatistics();
+
+    // Слушатель кнопки применить
+    updateBtn.addEventListener('click', loadStatistics);
+  </script>
+</body>
+</html>

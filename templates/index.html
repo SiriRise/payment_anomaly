@@ -1,3 +1,4 @@
+<!-- templates/index.html -->
 <!doctype html>
 <html lang="ru">
 <head>
@@ -55,17 +56,30 @@
 
           <div class="sidebar">
             <div class="errors-panel">
+              <!-- Блок заголовка результатов с чекбоксами фильтрации -->
               <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; border-bottom: 1px solid var(--border); padding-bottom: 8px;">
                 <h3 style="margin:0; font-size: 16px; font-weight: 600;">Результаты проверки</h3>
-                <select id="filterSelect" style="padding: 4px 8px; border-radius: 6px; border: 1px solid var(--border); font-size: 12px; cursor: pointer; color: var(--text-muted); font-weight: 500;">
-                  <option value="all">Все ошибки</option>
-                  <option value="level-4-5">Важные (уровень 4+)</option>
-                  <option value="level-5">Критические (уровень 5)</option>
-                  <option value="qr">Только QR-коды</option>
-                  <option value="table">Только таблицы</option>
-                  <option value="formula">Только формулы</option>
-                  <option value="header">Только шапки</option>
-                </select>
+                <div class="filter-container">
+                  <button class="btn" style="background: #f3f4f6; color: var(--text-main); border: 1px solid var(--border); padding: 6px 12px;">
+                    ⚙️ Фильтры
+                  </button>
+                  <div class="filter-menu" id="filterMenu">
+                    <div class="filter-section-title">Степень важности</div>
+                    <label class="filter-item"><input type="checkbox" class="filter-lvl" value="1" checked> Уровень 1 (Низкий)</label>
+                    <label class="filter-item"><input type="checkbox" class="filter-lvl" value="2" checked> Уровень 2 (Умеренный)</label>
+                    <label class="filter-item"><input type="checkbox" class="filter-lvl" value="3" checked> Уровень 3 (Средний)</label>
+                    <label class="filter-item"><input type="checkbox" class="filter-lvl" value="4" checked> Уровень 4 (Высокий)</label>
+                    <label class="filter-item"><input type="checkbox" class="filter-lvl" value="5" checked> Уровень 5 (Критический)</label>
+
+                    <div style="border-top: 1px solid #eee; margin: 8px 0;"></div>
+
+                    <div class="filter-section-title">Тип аномалии</div>
+                    <label class="filter-item"><input type="checkbox" class="filter-type" value="qr" checked> QR-коды</label>
+                    <label class="filter-item"><input type="checkbox" class="filter-type" value="table" checked> Таблицы</label>
+                    <label class="filter-item"><input type="checkbox" class="filter-type" value="formula" checked> Формулы</label>
+                    <label class="filter-item"><input type="checkbox" class="filter-type" value="header" checked> Шапка</label>
+                  </div>
+                </div>
               </div>
               <div id="errorsList"></div>
             </div>
@@ -73,8 +87,6 @@
         </div>
       </div>
     </div>
-
-    <!-- Блок debug-console УДАЛЕН -->
   </div>
 
   <script>
@@ -84,22 +96,17 @@
     const fileNameEl = document.getElementById('fileName');
     const chooseFileBtn = document.getElementById('chooseFileBtn');
 
-
     chooseFileBtn.addEventListener('click', () => fileEl.click());
     fileEl.addEventListener('change', (e) => {
       const file = e.target.files[0];
       if (file) {
         fileNameEl.textContent = file.name;
-        fileNameEl.title = file.name; // tooltip для длинных имён
+        fileNameEl.title = file.name;
       } else {
         fileNameEl.textContent = 'Файл не выбран';
       }
     });
 
-
-
-
-    // const out = document.getElementById('out'); <-- УДАЛЕНО
     const pageSelect = document.getElementById('pageSelect');
     const viewer = document.getElementById('viewer');
     const canvasWrap = document.getElementById('canvasWrap');
@@ -109,36 +116,27 @@
     const statusBar = document.getElementById('statusBar');
     const statusText = document.getElementById('statusText');
     const statusIcon = statusBar.querySelector('.status-icon');
-    
 
     let pageMap = {};
-    let activeDocIdx = 0;      // Текущий документ (берём из статусов)
-    let lastSwitchedDocIdx = -1; // На какой документ мы уже переключили вид
+    let activeDocIdx = 0;
+    let lastSwitchedDocIdx = -1;
     let pagesWithErrors = new Set();
 
-
-
-
     function updateErrorTracker() {
-          const tracker = document.getElementById('errorPagesTracker');
-          const listSpan = document.getElementById('errorPagesList');
-          if (pagesWithErrors.size === 0) {
-            tracker.style.display = 'none';
-          } else {
-            tracker.style.display = 'block';
-            // Сортируем числа по возрастанию и соединяем через запятую
-            const sorted = Array.from(pagesWithErrors).sort((a, b) => a - b);
-            listSpan.textContent = sorted.join(', ');
-          }
-        }
-
-
-
+      const tracker = document.getElementById('errorPagesTracker');
+      const listSpan = document.getElementById('errorPagesList');
+      if (pagesWithErrors.size === 0) {
+        tracker.style.display = 'none';
+      } else {
+        tracker.style.display = 'block';
+        const sorted = Array.from(pagesWithErrors).sort((a, b) => a - b);
+        listSpan.textContent = sorted.join(', ');
+      }
+    }
 
     function setStatus(text, type = 'idle', icon = 'ℹ️') {
       statusText.textContent = text;
       statusIcon.textContent = icon;
-
       statusBar.className = 'status-bar';
       if (type === 'processing') {
         statusBar.classList.add('active');
@@ -154,6 +152,29 @@
       }
     }
 
+    // Лингвистический и технический фильтр элементов на основе чекбоксов
+    function passesFilter(item) {
+      const activeLevels = Array.from(document.querySelectorAll('.filter-lvl:checked')).map(el => parseInt(el.value));
+      const activeTypes = Array.from(document.querySelectorAll('.filter-type:checked')).map(el => el.value);
+
+      const severity = item.severity || 3;
+      const kind = (item.kind || '').toLowerCase();
+      const type = (item.type || '').toLowerCase();
+      const text = (item.text || '').toLowerCase();
+
+      // Сверяем уровень важности
+      if (!activeLevels.includes(severity)) return false;
+
+      // Сверяем тип аномалии
+      let itemCategory = 'table';
+      if (kind.includes('qr') || type.includes('qr')) itemCategory = 'qr';
+      else if (kind.includes('formula') || kind.includes('cell_error') || type.includes('formula')) itemCategory = 'formula';
+      else if (kind.includes('header') || type.includes('header') || type.includes('data_missing')) itemCategory = 'header';
+      else itemCategory = 'table';
+
+      return activeTypes.includes(itemCategory);
+    }
+
     function renderPage(pageNum) {
       const pg = pageMap[String(pageNum)];
       if (!pg) return;
@@ -161,21 +182,24 @@
       canvasWrap.innerHTML = '';
       errorsList.innerHTML = '';
 
+      // Фильтруем рамки
+      const filteredHighlights = (pg.highlights || []).filter(h => passesFilter(h));
+
       const img = document.createElement('img');
       img.src = pg.image_url;
       img.onload = () => {
         const nw = img.naturalWidth || 1;
         const nh = img.naturalHeight || 1;
-        (pg.highlights || []).forEach(h => {
+        filteredHighlights.forEach(h => {
           const div = document.createElement('div');
           const lvl = Math.max(1, Math.min(5, h.severity || 3));
           div.className = `box level-${lvl}`;
-          
+
           div.style.left = `${((h.x || 0) / nw) * 100}%`;
           div.style.top = `${((h.y || 0) / nh) * 100}%`;
           div.style.width = `${((h.w || 0) / nw) * 100}%`;
           div.style.height = `${((h.h || 0) / nh) * 100}%`;
-          
+
           if (h.label) {
             const label = document.createElement('div');
             label.className = 'box-label';
@@ -187,20 +211,19 @@
       };
       canvasWrap.appendChild(img);
 
-      const messages = pg.messages || [];
-      if (messages.length === 0) {
+      // Фильтруем текстовые сообщения
+      const filteredMessages = (pg.messages || []).filter(m => passesFilter(m));
+
+      if (filteredMessages.length === 0) {
         const item = document.createElement('div');
         item.className = 'err-item success';
-        item.innerHTML = `<div class="err-title">✅ Всё чисто</div><div class="err-text">Расхождений не обнаружено.</div>`;
+        item.innerHTML = `<div class="err-title">✅ Всё чисто</div><div class="err-text">По выбранным фильтрам аномалий не найдено.</div>`;
         errorsList.appendChild(item);
       } else {
-        messages.forEach(m => {
+        filteredMessages.forEach(m => {
           const item = document.createElement('div');
-
-          // === НАХОДИМ СЕРЬЕЗНОСТЬ И ПРИСВАИВАЕМ КЛАСС ===
           const lvl = Math.max(1, Math.min(5, m.severity || 3));
           item.className = `err-item level-${lvl}`;
-
           item.innerHTML = `<div class="err-title">⚠️ ${m.title || m.kind}</div><div class="err-text">${m.text || ''}</div>`;
           errorsList.appendChild(item);
         });
@@ -215,16 +238,14 @@
 
       btn.disabled = true;
       fileEl.disabled = true;
-      chooseFileBtn.disabled = true; 
+      chooseFileBtn.disabled = true;
       viewer.style.display = 'block';
       pageMap = {};
       pageSelect.innerHTML = '';
       reportLink.style.display = 'none';
 
-
-      pagesWithErrors.clear(); 
+      pagesWithErrors.clear();
       updateErrorTracker();
-
 
       setStatus("Подключение к серверу...", "processing", "🔌");
 
@@ -271,56 +292,42 @@
 
               const hasErrors = (p.messages && p.messages.length > 0) || (p.highlights && p.highlights.length > 0);
               if (hasErrors) {
-                pagesWithErrors.add(Number(p.page)); // Сохраняем как число для сортировки
+                pagesWithErrors.add(Number(p.page));
                 updateErrorTracker();
               }
 
-
-              // ✅ Автопереключение только при старте нового документа
               const isNewDoc = activeDocIdx !== lastSwitchedDocIdx;
               const isFirstPageEver = Object.keys(pageMap).length === 1;
 
               if (isFirstPageEver || isNewDoc) {
                 pageSelect.value = pageNum;
                 renderPage(pageNum);
-                lastSwitchedDocIdx = activeDocIdx; // Запоминаем, что уже показали этот док
+                lastSwitchedDocIdx = activeDocIdx;
               }
             }
-
-
             else if (msg.type === 'formula_errors') {
-              // msg.data приходит как { "pages": [ {...}, {...} ] }
-              const pagesArray = msg.data?.pages || []; 
-              
+              const pagesArray = msg.data?.pages || [];
+
               pagesArray.forEach(p => {
                 const page = pageMap[String(p.page)];
                 if (page) {
-                  // 1. Добавляем новые рамки (highlights)
                   if (p.highlights && p.highlights.length > 0) {
                     page.highlights.push(...p.highlights);
                   }
-                  
-                  // 2. Добавляем новые сообщения об ошибках
                   if (p.messages && p.messages.length > 0) {
                     page.messages.push(...p.messages);
                   }
-
-                  // 3. Если пользователь сейчас смотрит эту страницу — перерисовываем
                   if (pageSelect.value == p.page) {
                     renderPage(p.page);
                   }
                 }
               });
             }
-
-
-
-
             else if (msg.type === 'complete') {
               setStatus("Все страницы обработаны! Отчет готов.", "success", "✅");
               btn.disabled = false;
               fileEl.disabled = false;
-              chooseFileBtn.disabled = false; 
+              chooseFileBtn.disabled = false;
               if (msg.report_url) {
                 reportLink.href = msg.report_url;
                 reportLink.style.display = 'inline-block';
@@ -331,12 +338,6 @@
               alert('Ошибка: ' + msg.msg);
               break;
             }
-
-
-
-
-
-
           }
         }
       } catch (e) {
@@ -344,11 +345,19 @@
         alert('Ошибка: ' + e.message);
         btn.disabled = false;
         fileEl.disabled = false;
-        chooseFileBtn.disabled = false; 
+        chooseFileBtn.disabled = false;
       }
     });
 
     pageSelect.addEventListener('change', (e) => renderPage(e.target.value));
+
+    // Навешиваем события обновления при изменении состояния чекбоксов фильтров
+    document.querySelectorAll('.filter-lvl, .filter-type').forEach(checkbox => {
+      checkbox.addEventListener('change', () => {
+        const currentPage = pageSelect.value;
+        if (currentPage) renderPage(currentPage);
+      });
+    });
   </script>
 </body>
 </html>

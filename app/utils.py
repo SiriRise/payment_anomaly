@@ -4,8 +4,7 @@ import logging
 import sys
 from pathlib import Path
 
-# Определение путей проекта
-SERVICE_ROOT = Path(__file__).resolve().parent  # папка, где лежат app_types.py, main.py и т.д.
+SERVICE_ROOT = Path(__file__).resolve().parent
 PROJECT_ROOT = SERVICE_ROOT.parent
 
 UPLOADS_DIR = PROJECT_ROOT / "uploads"
@@ -19,11 +18,7 @@ OUTPUT_IMAGES_DIR.mkdir(parents=True, exist_ok=True)
 
 TEMPLATES_DIR = PROJECT_ROOT / "templates"
 
-# API_KEY_NAME = ''
-# VALID_API_KEYS =''
 
-
-# === Настройка логирования ===
 def setup_logging():
     file_handler = logging.FileHandler("app.log", encoding='utf-8')
     file_handler.setLevel(logging.INFO)
@@ -40,18 +35,15 @@ def setup_logging():
     console_handler.setFormatter(console_formatter)
     root_logger.addHandler(console_handler)
 
-    # Применяем настройки к логерам uvicorn
     for uvicorn_logger_name in ("uvicorn.access", "uvicorn.error"):
         ul = logging.getLogger(uvicorn_logger_name)
         ul.handlers = [file_handler, console_handler]
         ul.propagate = False
 
 
-# Инициализируем логирование при импорте модуля
 setup_logging()
 
 
-# === Вспомогательные функции ===
 def json_line(event_type: str, page: int = None, step: str = None, msg: str = None, data: dict = None, message: str = None) -> str:
     """Формирование JSON-строки события для стриминга"""
     payload = {"type": event_type}

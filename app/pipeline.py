@@ -14,11 +14,11 @@ from fastapi import UploadFile
 import db
 from app_types import EventType
 from state import DocProcessingState
-from ocr_extract import enrich_structures_with_ocr
+from ocr_extract import run_recognition
 from validate_3 import run_full_validation, check_table_formulas, finalize_formula_validation
 from search_structure import process_pdf
 from ner_server import ner_from_pages
-from views import _build_validation_view
+from views import build_validation_view
 from utils import ensure_project_root, get_job_images_dir, json_line, UPLOADS_DIR
 
 logger = logging.getLogger(__name__)
@@ -36,7 +36,7 @@ def run_ner(pages: list) -> dict:
 def run_extract(img_folder: str, structures: Any, *, use_gpu: bool) -> Any:
     if not isinstance(structures, list):
         return structures
-    return enrich_structures_with_ocr(
+    return run_recognition(
         structures, images_folder=str(img_folder), max_workers=4, use_gpu=use_gpu
     )
 
@@ -82,7 +82,7 @@ def process_single_page(
     ]
     current_formula_result = {"errors": current_page_formula_errors, "stats": state.stats}
 
-    view = _build_validation_view(
+    view = build_validation_view(
         ner_page, discrepancies, current_formula_result, job_id=job_id, image_version=image_version
     )
     page_payload = next(
@@ -113,7 +113,7 @@ def flush_document_buffer(
         late_errors = finalize_formula_validation(state)
 
     if late_errors and target_page is not None:
-        err_view = _build_validation_view(
+        err_view = build_validation_view(
             ner_data={"tables": state.tables_cache},
             discrepancies=[],
             formula_result={"errors": late_errors, "stats": {}},
