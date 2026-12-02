@@ -1,5 +1,4 @@
 class DocProcessingState:
-    """Изолированное состояние обработки документа"""
 
     def __init__(self, doc_idx: int = 0):
         self.doc_idx = doc_idx

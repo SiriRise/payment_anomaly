@@ -59,6 +59,8 @@ h1 {
   margin-bottom: 16px;
 }
 
+/* static/style.css (Обновите эти стили кнопок) */
+
 .btn {
   display: inline-flex;
   align-items: center;
@@ -72,14 +74,23 @@ h1 {
   font-size: 14px;
 }
 
+/* === ОБЩИЙ ЭФФЕКТ ДЛЯ ВСЕХ КНОПОК ПРИ НАВЕДЕНИИ === */
+.btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  filter: brightness(0.92); /* Автоматически делает любую кнопку (красную, зеленую) чуть темнее */
+  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.08); /* Легкая тень при приподнимании */
+}
+
 .btn-primary {
   background-color: var(--primary);
   color: white;
 }
+
 .btn-primary:hover:not(:disabled) {
   background-color: var(--primary-hover);
-  transform: translateY(-1px);
+  /* transform убран отсюда, так как теперь он применяется ко всем кнопкам .btn */
 }
+
 .btn-primary:disabled {
   background-color: #9ca3af;
   cursor: not-allowed;

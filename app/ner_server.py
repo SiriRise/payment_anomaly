@@ -2,7 +2,6 @@ from __future__ import annotations
 import re
 from functools import lru_cache
 from typing import Any
-
 import spacy
 from spacy.matcher import Matcher
 
@@ -19,13 +18,11 @@ def _digits_only(s: str) -> str:
 
 
 def normalize_ls(ls_account: str) -> str:
-    """Нормализует лицевой счёт, заменяя русские буквы на похожие цифры"""
     if not ls_account:
         return ls_account
     if ls_account.isalpha():
         return ""
 
-    # Соответствие русских букв и цифр
     replacements = {
         'З': '3',
         'з': '3',
@@ -40,7 +37,6 @@ def normalize_ls(ls_account: str) -> str:
 
     result = []
     for char in ls_account:
-        # Заменяем если есть соответствие, иначе оставляем как есть
         result.append(replacements.get(char, char))
 
     return ''.join(result)
@@ -200,9 +196,9 @@ def create_requisites_matcher() -> Matcher:
                 {"IS_PUNCT": True, "OP": "*"},
                 {"ORTH": ":", "OP": "?"},
                 {"IS_SPACE": True, "OP": "*"},
-                {"LIKE_NUM": True},  # Первая часть числа (53)
-                {"IS_PUNCT": True, "OP": "?"},  # Опциональная запятая/точка внутри числа
-                {"LIKE_NUM": True, "OP": "?"},  # Вторая часть числа (700), если есть
+                {"LIKE_NUM": True},
+                {"IS_PUNCT": True, "OP": "?"},
+                {"LIKE_NUM": True, "OP": "?"},
             ]
         ],
     )
@@ -320,7 +316,6 @@ def extract_entities_from_text(text: str, matcher: Matcher) -> dict:
 
     return result
 
-
 @lru_cache(maxsize=1)
 def _matcher() -> Matcher:
     return create_requisites_matcher()
@@ -330,7 +325,6 @@ def warm_spacy() -> None:
     _matcher()
     nlp("Прогрев модели.")
 
-
 def iter_cells(table: dict):
     rows = table.get("rows") or []
     for row in rows:
@@ -339,7 +333,6 @@ def iter_cells(table: dict):
         for cell in row.get("cells") or []:
             if isinstance(cell, dict):
                 yield cell, rn
-
 
 def table_record(table: dict, page: int, doc_idx: int, matcher: Matcher) -> dict:
     cells_data = []
@@ -397,14 +390,17 @@ def classify_table(table_rec: dict) -> dict:
     billing_keywords = {"всего:", "итого:", "инн", "бик", "кпп"}
     if billing_keywords & table_words:
         table_rec.update({"table_type": "billing", "is_target": True})
+        print(table_rec)
         return table_rec
 
-    communal_keywords = {"коммунального"}
+    communal_keywords = {"потребления","учтенные","предыдущие"}
     if communal_keywords & table_words:
         table_rec.update({"table_type": "communal", "is_target": True})
+        print(table_rec)
         return table_rec
 
     table_rec.update({"table_type": "unknown", "is_target": False})
+    print(table_rec)
     return table_rec
 
 def ner_from_pages(pages: list[dict]) -> dict[str, Any]:

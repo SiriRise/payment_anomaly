@@ -1,4 +1,3 @@
-# db.py
 import os
 from datetime import time, datetime
 from typing import Optional
@@ -28,8 +27,6 @@ def authenticate(login: str, password: str) -> Optional[User]:
         if user and user.password == password:
             return user
     return None
-
-
 
 def create_document(user_id: int, filename: str, path: str) -> int:
 
@@ -211,7 +208,6 @@ def get_document_compiled_view(doc_id: int, user_id: int) -> dict | None:
     from views import build_validation_view
 
     with SessionLocal() as session:
-        # 1. Проверяем пользователя
         user = session.query(User).filter(User.id == user_id).first()
         if not user:
             return None
@@ -224,7 +220,6 @@ def get_document_compiled_view(doc_id: int, user_id: int) -> dict | None:
         if not is_admin and doc.user_id != user_id:
             return None
 
-        # 4. Извлекаем страницы и отчет
         pages = session.query(Page).filter(Page.doc_id == doc_id).order_by(Page.page_num).all()
         report = session.query(ValidationReport).filter(ValidationReport.doc_id == doc_id).first()
 
@@ -255,7 +250,6 @@ def get_document_compiled_view(doc_id: int, user_id: int) -> dict | None:
 
     formula_result = {"errors": formula_errors}
 
-    # Генерируем Highlights-разметку страниц
     view = build_validation_view(
         ner_data=ner_data,
         discrepancies=discrepancies,
@@ -285,7 +279,6 @@ def get_document_compiled_view(doc_id: int, user_id: int) -> dict | None:
 
 
 def get_formula_rules() -> list[dict]:
-    """Возвращает список всех правил формул из базы данных."""
     with SessionLocal() as session:
         rules = session.query(FormulaRule).all()
         return [
@@ -330,27 +323,18 @@ def get_field_validation_rules() -> dict[str, dict]:
         }
 
 def get_user_by_id(user_id: int) -> User | None:
-    """Возвращает объект пользователя по его уникальному ID."""
     with SessionLocal() as session:
         return session.query(User).filter(User.id == user_id).first()
 
 
-# db.py (Добавьте в самый конец файла)
-
-# db.py
-
 def get_anomalies_statistics(start_str: str, end_str: str) -> dict:
-    """
-    Вычисляет агрегированную статистику аномалий за указанный диапазон дат.
-    Гарантирует наличие всех 5 уровней важности в ответе и сортирует их по убыванию.
-    """
+
     from sqlalchemy import func
 
     start_date = datetime.strptime(start_str, "%Y-%m-%d")
     end_date = datetime.strptime(end_str, "%Y-%m-%d").replace(hour=23, minute=59, second=59)
 
     with SessionLocal() as session:
-        # Базовый запрос
         base_query = session.query(AnomalyIndex).join(
             Document, AnomalyIndex.doc_id == Document.doc_id
         ).filter(
@@ -360,7 +344,6 @@ def get_anomalies_statistics(start_str: str, end_str: str) -> dict:
 
         total_count = base_query.count()
 
-        # 1. Распределение по типам ошибок (по убыванию)
         type_stats_query = session.query(
             ErrorDefinition.display_name,
             func.count(AnomalyIndex.anomaly_id)
@@ -379,7 +362,6 @@ def get_anomalies_statistics(start_str: str, end_str: str) -> dict:
 
         type_stats = [{"name": name, "count": count} for name, count in type_stats_query]
 
-        # 2. Распределение по уровням важности
         severity_stats_query = session.query(
             ErrorDefinition.default_severity,
             func.count(AnomalyIndex.anomaly_id)
@@ -394,19 +376,16 @@ def get_anomalies_statistics(start_str: str, end_str: str) -> dict:
             ErrorDefinition.default_severity
         ).all()
 
-        # Инициализируем карту для ВСЕХ уровней от 1 до 5 нулями
         full_severity_map = {1: 0, 2: 0, 3: 0, 4: 0, 5: 0}
         for sev, count in severity_stats_query:
             if sev in full_severity_map:
                 full_severity_map[sev] = count
 
-        # Конвертируем в список словарей
         severity_stats_list = [
             {"level": sev, "count": count}
             for sev, count in full_severity_map.items()
         ]
 
-        # Сортируем список по убыванию количества ошибок (descending)
         severity_stats_sorted = sorted(
             severity_stats_list,
             key=lambda x: x["count"],
@@ -416,5 +395,5 @@ def get_anomalies_statistics(start_str: str, end_str: str) -> dict:
         return {
             "total_count": total_count,
             "type_stats": type_stats,
-            "severity_stats": severity_stats_sorted  # Отдаем гарантированно полный и отсортированный список
+            "severity_stats": severity_stats_sorted
         }

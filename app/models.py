@@ -34,14 +34,14 @@ class Page(Base):
     doc_id: Mapped[int] = mapped_column(ForeignKey("documents.doc_id"))
     page_num: Mapped[int] = mapped_column(Integer)
     image_path: Mapped[str] = mapped_column(Text)
-    ocr_payload: Mapped[dict] = mapped_column(JSON)  # NOT NULL jsonb
-    ner_payload: Mapped[dict] = mapped_column(JSON)  # NOT NULL jsonb
+    ocr_payload: Mapped[dict] = mapped_column(JSON)
+    ner_payload: Mapped[dict] = mapped_column(JSON)
 
 class ValidationReport(Base):
     __tablename__ = "validation_report"
     report_id: Mapped[int] = mapped_column(primary_key=True)
     doc_id: Mapped[int] = mapped_column(ForeignKey("documents.doc_id"), unique=True)
-    report_payload: Mapped[dict] = mapped_column(JSON)  # NOT NULL jsonb
+    report_payload: Mapped[dict] = mapped_column(JSON)
 
 
 class ErrorDefinition(Base):
@@ -73,11 +73,10 @@ class FormulaRule(Base):
     target_col: Mapped[int] = mapped_column(Integer)
     formula_expr: Mapped[str] = mapped_column(Text)
 
-# models.py (Добавьте в самый конец файла)
 
 class FieldValidationRule(Base):
     __tablename__ = "field_validation_rules"
     rule_id: Mapped[int] = mapped_column(primary_key=True)
     entity_type: Mapped[str] = mapped_column(String(50))
-    required_fields: Mapped[dict] = mapped_column(JSON)  # JSONB автоматически маппится в JSON
+    required_fields: Mapped[dict] = mapped_column(JSON)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)

@@ -1,10 +1,10 @@
 import json
+from itertools import groupby
 import fitz
 import cv2
 import numpy as np
 from pathlib import Path
 from pyzbar.pyzbar import decode
-
 
 KERNEL = np.ones((2, 2), np.uint8)
 
@@ -171,18 +171,14 @@ def map_logical_columns(flat_cells, x_tolerance=None):
     for cell in flat_cells:
         rows_map.setdefault(cell['row_num'], []).append(cell)
 
-    # Глобальный кэш для родительского эталона (хранится в самой функции)
     if not hasattr(map_logical_columns, 'parent_ref_lefts'):
         map_logical_columns.parent_ref_lefts = None
         map_logical_columns.parent_boundaries = None
 
-    # Получаем границы текущей таблицы
     current_boundaries = sorted(set([c['x'] for c in flat_cells]))
 
-    # Проверяем, является ли текущая таблица продолжением родительской
     is_continuation = False
     if map_logical_columns.parent_boundaries is not None:
-        # Если все границы текущей таблицы есть в родительской
         match_count = 0
         for cb in current_boundaries:
             for pb in map_logical_columns.parent_boundaries:
@@ -193,14 +189,11 @@ def map_logical_columns(flat_cells, x_tolerance=None):
             is_continuation = True
 
     if is_continuation and map_logical_columns.parent_ref_lefts is not None:
-        # Используем родительский эталон
         ref_lefts = map_logical_columns.parent_ref_lefts
     else:
-        # Вычисляем эталон
         ref_cells = max(rows_map.values(), key=len)
         ref_lefts = sorted([c['x'] for c in ref_cells])
 
-        # Сохраняем как родительский эталон для будущих продолжений
         map_logical_columns.parent_ref_lefts = ref_lefts
         map_logical_columns.parent_boundaries = current_boundaries
 
@@ -235,7 +228,6 @@ def map_logical_columns(flat_cells, x_tolerance=None):
 
 
 def draw_table_debug(table_img, rows, output_path, table_idx=0):
-    """Рисует отладочную визуализацию: сетка, col_num, colspan, проблемы."""
 
     debug = table_img.copy()
     h, w = debug.shape[:2]
@@ -285,17 +277,12 @@ def draw_table_debug(table_img, rows, output_path, table_idx=0):
     print(f"Debug saved: {output_path}")
 
 
-
-
-
-
 def process_pdf(pdf_path: str, output_dir: Path, job_id: str):
     doc = fitz.open(pdf_path)
     zoom = 420 / 72
     mat = fitz.Matrix(zoom, zoom)
 
     current_doc_idx = 0
-    last_doc_id = None
 
     for page_num, page in enumerate(doc, 1):
         print(f"\n{'=' * 70}")
@@ -337,21 +324,23 @@ def process_pdf(pdf_path: str, output_dir: Path, job_id: str):
 
         }
 
+        page_mask = np.zeros((img_cv.shape[0], img_cv.shape[1]), dtype=np.uint8)
+
+        for qr in qr_codes:
+            cv2.rectangle(page_mask, (qr['x'], qr['y']), (qr['x'] + qr['w'], qr['y'] + qr['h']), 255, 2)
+
         for table_idx, (x, y, w, h) in enumerate(tables, 1):
             print(f"ТАБЛИЦА {table_idx}")
+
+            cv2.rectangle(page_mask, (x, y), (x + w, y + h), 255, 2)
+
             table_img = img_cv[y:y + h, x:x + w]
             cells = find_cells_in_table(table_img)
 
-
-
-            # ✅ Применяем координатный маппинг (обновляет col_num на основе x-координат)
             cells = map_logical_columns(cells, x_tolerance=12.0)
 
-            # ✅ Отладочная визуализация (если нужно)
             DEBUG_VIS = True
             if DEBUG_VIS:
-                # Временная группировка только для отрисовки
-                from itertools import groupby
                 rows_for_debug = [
                     {'row_num': k, 'cells': list(g)}
                     for k, g in groupby(sorted(cells, key=lambda c: c['row_num']), key=lambda c: c['row_num'])
@@ -377,6 +366,9 @@ def process_pdf(pdf_path: str, output_dir: Path, job_id: str):
                 for cell in row_cells:
                     abs_x = x + cell['x']
                     abs_y = y + cell['y']
+
+                    cv2.rectangle(page_mask, (abs_x, abs_y), (abs_x + cell['w'], abs_y + cell['h']), 255, 1)
+
                     row_result['cells'].append({
                         'cell_idx': cell['cell_idx'],
                         'col_num': cell['col_num'],
@@ -391,9 +383,14 @@ def process_pdf(pdf_path: str, output_dir: Path, job_id: str):
                 table_result['rows'].append(row_result)
 
             page_results['tables'].append(table_result)
+
+        mask_filename = f"page_{page_num}_mask.png"
+        cv2.imwrite(str(output_dir / mask_filename), page_mask)
+        page_results['mask_url'] = f"/output-images/{job_id}/{mask_filename}"
+        print(f"💾 Маска страницы сохранена: {mask_filename}")
+
         json_string = json.dumps(page_results)
 
-        # Записываем строку в файл
         with open('data.json', 'w', encoding='utf-8') as f:
             f.write(json_string)
 

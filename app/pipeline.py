@@ -7,10 +7,8 @@ import threading
 from pathlib import Path
 from datetime import datetime
 from typing import Any
-
 import fitz
 from fastapi import UploadFile
-
 import db
 from app_types import EventType
 from state import DocProcessingState
@@ -102,7 +100,7 @@ def flush_document_buffer(
     if not buffer:
         return []
 
-    if state.pending_totals or state.tables_cache:
+    if state.pending_totals:
         pt = state.pending_totals[0].get("page")
         target_page = int(pt) if str(pt).isdigit() else None
     else:
@@ -134,7 +132,7 @@ def flush_document_buffer(
 
 
 def run_pipeline_worker(pdf_path: str, job_id: int, use_gpu: bool, q: queue.Queue):
-    """Фоновый поток воркера. Накапливает отчеты и вовремя чистит стейты."""
+
     job_id_str = str(job_id)
     job_img_dir = get_job_images_dir(job_id_str)
     state = DocProcessingState()
@@ -154,12 +152,11 @@ def run_pipeline_worker(pdf_path: str, job_id: int, use_gpu: bool, q: queue.Queu
             is_new = page_data.get("is_new_doc", False)
 
             if is_new and state.doc_idx > 0 and doc_buffer:
-                # 1. Сначала выталкиваем буфер страниц в очередь (это вызовет finalize_formula_validation!)
+
                 payloads = flush_document_buffer(doc_buffer, state, job_id_str, "")
                 for p in payloads:
                     q.put(p)
 
-                # 2. И только теперь фиксируем отчет по полностью проверенному поддокументу
                 doc_report = {
                     "doc_idx": state.doc_idx,
                     "is_valid": len(state.discrepancies) == 0 and len(state.errors) == 0,
@@ -206,7 +203,6 @@ def run_pipeline_worker(pdf_path: str, job_id: int, use_gpu: bool, q: queue.Queu
         for p in payloads:
             q.put(p)
 
-        # Фиксируем отчет по последнему поддокументу
         if state.doc_idx > 0:
             last_doc_report = {
                 "doc_idx": state.doc_idx,
@@ -247,7 +243,6 @@ def run_pipeline_worker(pdf_path: str, job_id: int, use_gpu: bool, q: queue.Queu
 
 
 def stream_pipeline(pdf_path: str, job_id: int, use_gpu: bool):
-    """Считывает данные из очереди ОЗУ и отдает в поток HTTP."""
     q = queue.Queue()
 
     t = threading.Thread(
@@ -358,7 +353,6 @@ def validate_pdf_sync(pdf_path: str, job_id: str, use_gpu: bool) -> dict:
         "sub_documents": completed_reports
     }
 
-
 def handle_sync_pipeline(file: UploadFile, user_id: int, use_gpu: bool) -> dict:
     start_time = time.time()
     doc_id, saved_path = save_uploaded_file(file, "api", user_id)
@@ -385,7 +379,6 @@ def handle_sync_pipeline(file: UploadFile, user_id: int, use_gpu: bool) -> dict:
         **result
     }
 
-
 def save_uploaded_file(file: UploadFile, prefix: str, user_id: int) -> tuple[int, Path]:
     now = datetime.now()
     timestamp = now.strftime("%d%m%y_%H%M%S")
@@ -402,7 +395,6 @@ def save_uploaded_file(file: UploadFile, prefix: str, user_id: int) -> tuple[int
         shutil.copyfileobj(file.file, f)
 
     return doc_id, saved_path
-
 
 def handle_streaming_pipeline(file: UploadFile, user_id: int, use_gpu: bool):
     doc_id, saved_path = save_uploaded_file(file, "web", user_id)

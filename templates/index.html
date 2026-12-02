@@ -27,11 +27,20 @@
         <div style="flex-grow: 1;"></div>
 
         <div style="display: flex; gap: 10px; align-items: center;">
+          <!-- 1. Список страниц перенесен ПЕРЕД историей проверок -->
+          <select id="pageSelect" style="padding: 8px; border-radius: 6px; border: 1px solid #e5e7eb; cursor: pointer;"></select>
+
+          <!-- 2. Кнопка истории проверок -->
           <a href="/checks" style="text-decoration: none;">
             <button type="button" class="btn btn-primary">История проверок</button>
           </a>
-          <select id="pageSelect" style="padding: 8px; border-radius: 6px; border: 1px solid #e5e7eb;"></select>
 
+          <!-- 3. Кнопка выхода -->
+          <a href="/logout" style="text-decoration: none;">
+            <button type="button" class="btn" style="background-color: var(--sev-5); color: white;">Выход</button>
+          </a>
+
+          <!-- 4. Ссылка для скачивания отчета -->
           <a id="reportLink" href="#" download style="display:none; text-decoration: none;">
             <button type="button" class="btn btn-primary" style="background-color: #10b981;">Скачать отчет</button>
           </a>

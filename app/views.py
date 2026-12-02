@@ -66,17 +66,15 @@ def build_validation_view(
         table_map[(doc_idx, t_idx, page)] = t
         table_map[(page, t_idx)] = t
 
-    # 1. Обработка расхождений (QR vs Таблица/Шапка)
     for d in discrepancies or []:
         if not d: continue
         page = int(d.get("page") or 0)
         if page <= 0: continue
 
-        # Подтягиваем динамические метаданные ошибки из БД
         err_type = d.get("type")
         definition = err_defs.get(err_type, {})
         severity = definition.get("default_severity", d.get("severity", 1))
-        title = definition.get("display_name", err_type)  # Показываем красивое имя из БД
+        title = definition.get("display_name", err_type)
 
         if page not in pages:
             pages[page] = {
@@ -91,7 +89,6 @@ def build_validation_view(
         qr_idx = d.get("qr_idx")
         table_idx = d.get("table_idx") or d.get("matched_table_idx")
 
-        # --- Highlights ---
         if qr_idx is not None:
             qr = qr_map.get((doc_idx, int(qr_idx))) or qr_map.get((page, int(qr_idx)))
 

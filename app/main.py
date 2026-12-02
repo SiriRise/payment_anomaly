@@ -2,13 +2,11 @@ import os
 from contextlib import asynccontextmanager
 from functools import partial
 import json
-
 import anyio
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-
 import db
 from ocr_extract import get_easyocr_reader
 from pipeline import handle_streaming_pipeline, handle_sync_pipeline
@@ -125,7 +123,6 @@ async def checks_history(request: Request):
         }
     )
 
-
 @app.get("/checks/{doc_id}", response_class=HTMLResponse)
 async def check_details(request: Request, doc_id: int):
     user_id_str = request.cookies.get("user_id")
@@ -150,11 +147,8 @@ async def check_details(request: Request, doc_id: int):
     )
 
 
-# main.py (Добавьте эти эндпоинты к GET-запросам)
-
 @app.get("/statistics", response_class=HTMLResponse)
 async def statistics_page(request: Request):
-    """Отображает интерактивную страницу дашборда статистики."""
     user_id = request.cookies.get("user_id")
     if not user_id:
         return RedirectResponse(url="/login", status_code=303)
@@ -163,7 +157,6 @@ async def statistics_page(request: Request):
 
 @app.get("/api/v1/statistics")
 async def get_statistics_api(request: Request, start_date: str, end_date: str):
-    """Возвращает JSON со статистикой для динамического обновления графиков."""
     user_id = request.cookies.get("user_id")
     if not user_id:
         raise HTTPException(status_code=401, detail="Требуется авторизация")

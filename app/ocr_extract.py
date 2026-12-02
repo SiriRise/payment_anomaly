@@ -1,7 +1,6 @@
 from __future__ import annotations
 import json
 import os
-import re
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
@@ -101,11 +100,10 @@ def extract_cell_text(img_cv: np.ndarray, abs_x: int, abs_y: int, w: int, h: int
     HEIGHT_THRESHOLD = 40
 
     if w > WIDTH_THRESHOLD and h >= HEIGHT_THRESHOLD:
-        # result = reader.readtext(cell_img, detail=0,paragraph=True)
         result = reader.readtext(
             cell_img,
             detail=0,
-            paragraph=True,          # Группируем близкие строки в абзацы
+            paragraph=True,
         )
 
         text = " ".join(result)
@@ -136,7 +134,6 @@ def extract_cell_text(img_cv: np.ndarray, abs_x: int, abs_y: int, w: int, h: int
 
         cv2.imwrite(filename, crop)
     text = text.strip()
-    print(text,"--------------------", w, h)
     return text
 
 def run_recognition(structures: list[dict[str, Any]], images_folder: str | Path = "output_images",
